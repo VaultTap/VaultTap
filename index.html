@@ -1,0 +1,2640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VaultTap — Smart Document Wallet & 1-Tap Safe Send</title>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="VaultTap" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f4f6f9;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .doc-card {
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    .doc-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.14);
+      border-color: #cbd5e1;
+    }
+    .modal-backdrop {
+      animation: fadeIn 0.16s ease-out;
+    }
+    .modal-panel {
+      animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(16px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-enter {
+      animation: toastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .chip-copy:active { transform: scale(0.96); }
+    canvas#watermarkCanvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 0.75rem;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5 min-w-0 shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="shield-check" class="w-5 h-5"></i>
+        </div>
+        <div class="leading-tight">
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-slate-900 tracking-tight text-base">VaultTap</span>
+            <span class="hidden sm:inline-flex items-center text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70">Local Vault</span>
+          </div>
+          <p id="headerUserSubtitle" class="hidden sm:block text-[11px] text-slate-500">On-device encrypted workspace</p>
+        </div>
+      </div>
+
+      <!-- Desktop Tabs -->
+      <nav class="hidden md:flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/70" id="desktopNav" aria-label="Primary navigation">
+        <button data-tab="docs" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="wallet-cards" class="w-4 h-4"></i>
+          <span>Documents</span>
+        </button>
+        <button data-tab="packs" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+          <span>Packs</span>
+        </button>
+        <button data-tab="expiry" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+          <span>Expiry</span>
+          <span id="expiryBadgeDesktop" class="hidden ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-white">0</span>
+        </button>
+        <button data-tab="links" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="link-2" class="w-4 h-4"></i>
+          <span>Safe Links</span>
+          <span id="linksBadgeDesktop" class="hidden ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">0</span>
+        </button>
+      </nav>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="accountMenuBtn" title="Account & Settings" class="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition">
+          <i data-lucide="user-round" class="w-4 h-4"></i>
+        </button>
+        <button id="lockVaultBtn" title="Lock Vault" class="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition">
+          <i data-lucide="lock" class="w-4 h-4"></i>
+        </button>
+        <button id="openAddModalBtn" class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition">
+          <i data-lucide="scan-line" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Add / Scan</span>
+          <span class="sm:hidden">Add</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Tabs -->
+    <div class="md:hidden border-t border-slate-200/70 bg-white px-2 py-1.5">
+      <div class="grid grid-cols-4 gap-1" id="mobileNav">
+        <button data-tab="docs" class="nav-tab py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 transition">
+          <i data-lucide="wallet-cards" class="w-4 h-4"></i>
+          <span>Docs</span>
+        </button>
+        <button data-tab="packs" class="nav-tab py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 transition">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+          <span>Packs</span>
+        </button>
+        <button data-tab="expiry" class="nav-tab py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 relative transition">
+          <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+          <span>Expiry</span>
+          <span id="expiryBadgeMobile" class="hidden absolute top-0.5 right-3 w-4 h-4 rounded-full text-[9px] font-bold bg-amber-500 text-white flex items-center justify-center">0</span>
+        </button>
+        <button data-tab="links" class="nav-tab py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 relative transition">
+          <i data-lucide="link-2" class="w-4 h-4"></i>
+          <span>Links</span>
+          <span id="linksBadgeMobile" class="hidden absolute top-0.5 right-3 w-4 h-4 rounded-full text-[9px] font-bold bg-indigo-600 text-white flex items-center justify-center">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7">
+
+    <!-- DOCUMENTS TAB -->
+    <section id="tab-docs" class="space-y-5">
+      <!-- Top Summary / Search Strip -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Your Document Wallet</h1>
+          <p class="text-sm text-slate-500 mt-0.5">Tap any ID chip to copy instantly, or hit <span class="font-medium text-slate-700">Send</span> to watermark &amp; mask on the fly.</p>
+        </div>
+        <div class="relative w-full sm:w-72">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="searchInput" type="text" placeholder="Search Aadhaar, PAN, passport..." class="w-full h-10 pl-9 pr-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition" />
+        </div>
+      </div>
+
+      <!-- Expiry Alert Banner (dynamic) -->
+      <div id="expiryAlertBanner" class="hidden rounded-2xl bg-amber-50 border border-amber-200/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+          </div>
+          <div class="text-sm">
+            <p class="font-semibold text-amber-900" id="expiryAlertTitle">Documents need attention</p>
+            <p class="text-amber-800/80 text-xs" id="expiryAlertSub">Review upcoming renewals in Expiry Radar.</p>
+          </div>
+        </div>
+        <button id="goToExpiryBtn" class="self-start sm:self-center text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition shrink-0">
+          Open Expiry Radar
+        </button>
+      </div>
+
+      <!-- Category Filters -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="categoryFilters">
+        <!-- Rendered by JS -->
+      </div>
+
+      <!-- Document Grid -->
+      <div id="docsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Rendered by JS -->
+      </div>
+
+      <!-- Empty Search State -->
+      <div id="docsEmptyState" class="hidden bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="file-search" class="w-6 h-6"></i>
+        </div>
+        <p class="font-semibold text-slate-800">No matching documents</p>
+        <p class="text-sm text-slate-500 mt-1">Try a different keyword or clear the category filter.</p>
+        <button id="clearFiltersBtn" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition">Clear filters</button>
+      </div>
+    </section>
+
+    <!-- PACKS TAB -->
+    <section id="tab-packs" class="hidden space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">One-Tap Document Packs</h1>
+          <p class="text-sm text-slate-500 mt-0.5">Bundle frequently requested documents and send them together with one watermark pass.</p>
+        </div>
+        <button id="openCreatePackBtn" class="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition self-start sm:self-auto">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>New Pack</span>
+        </button>
+      </div>
+
+      <div id="packsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+    <!-- EXPIRY RADAR TAB -->
+    <section id="tab-expiry" class="hidden space-y-5">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Smart Expiry Radar</h1>
+        <p class="text-sm text-slate-500 mt-0.5">Automatically extracted validity dates with toggleable renewal reminders.</p>
+      </div>
+
+      <!-- KPIs -->
+      <div class="grid grid-cols-3 gap-3 sm:gap-4" id="expiryKpis">
+        <!-- Rendered by JS -->
+      </div>
+
+      <!-- Timeline List -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden" id="expiryList">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+    <!-- SAFE LINKS TAB -->
+    <section id="tab-links" class="hidden space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Self-Destructing Safe Links</h1>
+          <p class="text-sm text-slate-500 mt-0.5">View-only links with automatic expiry, optional PIN locks, and instant revocation.</p>
+        </div>
+        <button id="quickNewLinkBtn" class="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition self-start sm:self-auto">
+          <i data-lucide="shield-plus" class="w-4 h-4"></i>
+          <span>Create Safe Link</span>
+        </button>
+      </div>
+
+      <div id="linksList" class="space-y-3">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Safe Send Studio Modal (Hero Differentiator) -->
+  <div id="sendModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="sendModal"></div>
+    <div class="modal-panel relative w-full sm:max-w-4xl bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <i data-lucide="send" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-bold text-slate-900 text-base truncate" id="sendModalTitle">Safe Send Studio</h2>
+            <p class="text-xs text-slate-500 truncate" id="sendModalSubtitle">Changes apply only to this shared copy. Originals remain untouched.</p>
+          </div>
+        </div>
+        <button data-close="sendModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Body -->
+      <div class="overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left: Live Watermarked Canvas Preview -->
+        <div class="lg:col-span-7 flex flex-col gap-3">
+          <div class="bg-slate-100 rounded-2xl p-3 border border-slate-200/80">
+            <div class="flex items-center justify-between mb-2 px-1">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                Live Outgoing Copy Preview
+              </span>
+              <span id="previewBadge" class="text-[11px] font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200/70">Protected</span>
+            </div>
+            <canvas id="watermarkCanvas" width="760" height="480" class="shadow-md bg-white cursor-crosshair touch-none"></canvas>
+            <div class="mt-2 flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+              <span class="flex items-center gap-1"><i data-lucide="square-dashed-mouse-pointer" class="w-3.5 h-3.5 text-slate-400"></i>Drag on preview to black out sensitive info</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" id="undoRedactBtn" class="hidden font-semibold text-slate-600 hover:text-slate-900">Undo</button>
+                <button type="button" id="clearRedactBtn" class="hidden font-semibold text-red-600 hover:text-red-700">Clear masks (<span id="redactCount">0</span>)</button>
+              </div>
+            </div>
+          </div>
+          <div id="sendPackChips" class="hidden flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Right: Safety Controls & Channel Picker -->
+        <div class="lg:col-span-5 space-y-4">
+          <!-- Masking & Watermark Toggles -->
+          <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+            <label class="flex items-start justify-between gap-3 cursor-pointer">
+              <div>
+                <p class="text-sm font-semibold text-slate-900">Auto-Mask Sensitive Digits</p>
+                <p class="text-xs text-slate-500">Hides first 8 digits of Aadhaar / partial ID numbers</p>
+              </div>
+              <input id="toggleMask" type="checkbox" checked class="mt-0.5 w-5 h-5 rounded accent-slate-900 cursor-pointer shrink-0" />
+            </label>
+
+            <div class="border-t border-slate-200/80 pt-3">
+              <label class="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <p class="text-sm font-semibold text-slate-900">Dynamic Purpose Watermark</p>
+                  <p class="text-xs text-slate-500">Stamps recipient purpose &amp; date diagonally</p>
+                </div>
+                <input id="toggleWatermark" type="checkbox" checked class="mt-0.5 w-5 h-5 rounded accent-slate-900 cursor-pointer shrink-0" />
+              </label>
+
+              <div id="watermarkOptions" class="mt-3 space-y-2.5">
+                <div class="flex flex-wrap gap-1.5" id="purposeChips">
+                  <button type="button" data-purpose="Hotel Check-in Only" class="purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">Hotel Check-in</button>
+                  <button type="button" data-purpose="KYC Verification Only" class="purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">KYC</button>
+                  <button type="button" data-purpose="SIM / Telecom Only" class="purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">Telecom</button>
+                  <button type="button" data-purpose="Rent Agreement Only" class="purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">Rent</button>
+                  <button type="button" data-purpose="HR Onboarding Only" class="purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">HR / Job</button>
+                </div>
+                <input id="watermarkText" type="text" value="Hotel Check-in Only" maxlength="42" placeholder="Custom watermark text..." class="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10" />
+                <div class="flex items-center justify-between gap-3">
+                  <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                    <input id="toggleDateStamp" type="checkbox" checked class="rounded accent-slate-900" />
+                    <span>Include date stamp</span>
+                  </label>
+                  <div class="flex items-center gap-2 text-xs text-slate-500">
+                    <span>Strength</span>
+                    <input id="watermarkOpacity" type="range" min="15" max="60" value="32" class="w-20 accent-slate-900 cursor-pointer" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Delivery Mode Switch -->
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+              <button type="button" id="modeDirectBtn" class="py-1.5 rounded-lg text-xs font-semibold transition bg-white text-slate-900 shadow-xs">Direct Send</button>
+              <button type="button" id="modeLinkBtn" class="py-1.5 rounded-lg text-xs font-semibold transition text-slate-600">Safe Link</button>
+            </div>
+
+            <!-- Direct Send Panel -->
+            <div id="directSendPanel" class="space-y-2.5">
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-channel="WhatsApp" class="send-channel-btn flex items-center justify-center gap-2 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                  <i data-lucide="message-circle" class="w-4 h-4"></i>
+                  <span>WhatsApp</span>
+                </button>
+                <button type="button" data-channel="Email" class="send-channel-btn flex items-center justify-center gap-2 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+                  <i data-lucide="mail" class="w-4 h-4"></i>
+                  <span>Email</span>
+                </button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="downloadCopyBtn" class="flex items-center justify-center gap-1.5 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+                  <i data-lucide="image-down" class="w-4 h-4"></i>
+                  <span>Save PNG</span>
+                </button>
+                <button type="button" id="downloadPdfBtn" class="flex items-center justify-center gap-1.5 h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">
+                  <i data-lucide="file-down" class="w-4 h-4"></i>
+                  <span>Export PDF</span>
+                </button>
+              </div>
+              <button type="button" id="nativeShareBtn" class="w-full flex items-center justify-center gap-2 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+                <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                <span>Share via Device Sheet</span>
+              </button>
+            </div>
+
+            <!-- Self-Destructing Safe Link Panel -->
+            <div id="safeLinkPanel" class="hidden space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Link expires after</label>
+                <select id="linkExpirySelect" class="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none">
+                  <option value="1 Hour">1 Hour</option>
+                  <option value="24 Hours" selected>24 Hours</option>
+                  <option value="7 Days">7 Days</option>
+                  <option value="One-Time View">One-Time View (self-destructs)</option>
+                </select>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input id="toggleLinkPin" type="checkbox" class="rounded accent-indigo-600" />
+                  <span>Require 4-digit PIN</span>
+                </label>
+                <input id="linkPinInput" type="text" inputmode="numeric" maxlength="4" value="4821" class="hidden w-20 h-8 px-2 text-center tracking-widest font-mono text-xs rounded-lg border border-indigo-200 bg-white text-slate-900 focus:outline-none" />
+              </div>
+              <button type="button" id="generateLinkBtn" class="w-full flex items-center justify-center gap-2 h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                <i data-lucide="link-2" class="w-4 h-4"></i>
+                <span>Generate &amp; Copy Safe Link</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Document Detail / OCR Fields Modal -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="detailModal"></div>
+    <div class="modal-panel relative w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="min-w-0">
+          <h2 class="font-bold text-slate-900 text-base truncate" id="detailTitle">Document</h2>
+          <p class="text-xs text-slate-500" id="detailIssuer">Issuer</p>
+        </div>
+        <button data-close="detailModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div id="detailVisual"></div>
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-500"></i>
+            OCR-Extracted Fields (Tap to copy)
+          </p>
+          <div id="detailFields" class="space-y-2"></div>
+        </div>
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <button id="detailSendBtn" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition">
+            <i data-lucide="send" class="w-4 h-4"></i>
+            <span>Safe Send</span>
+          </button>
+          <button id="detailDeleteBtn" title="Remove document" class="w-10 h-10 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Scan Document Modal -->
+  <div id="addModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="addModal"></div>
+    <div class="modal-panel relative w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h2 class="font-bold text-slate-900 text-base">Add or Smart-Scan Document</h2>
+          <p class="text-xs text-slate-500">Stored locally in this browser demo.</p>
+        </div>
+        <button data-close="addModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="addDocForm" class="p-5 overflow-y-auto space-y-3.5">
+        <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3 text-center space-y-2">
+          <input id="newDocFileInput" type="file" accept="image/*,application/pdf" class="hidden" />
+          <div class="flex items-center justify-center gap-2">
+            <button type="button" id="triggerFileUploadBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Upload Real Image / PDF</span>
+            </button>
+            <button type="button" id="simulateScanBtn" class="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+              <i data-lucide="scan-line" class="w-3.5 h-3.5"></i>
+              <span>Sample Fill</span>
+            </button>
+          </div>
+          <p id="uploadFileStatus" class="text-[11px] text-slate-500">Supports JPG, PNG, WebP, or PDF (processed locally in browser).</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Document Title</label>
+          <input id="newDocTitle" type="text" required placeholder="e.g. Health Insurance Card" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+            <select id="newDocCategory" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none">
+              <option value="Identity">Identity</option>
+              <option value="Travel">Travel</option>
+              <option value="Vehicle">Vehicle</option>
+              <option value="Career">Career</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Expiry Date (optional)</label>
+            <input id="newDocExpiry" type="date" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Document Number</label>
+            <input id="newDocNumber" type="text" required placeholder="e.g. POL-8842-2026" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Issuing Authority</label>
+            <input id="newDocIssuer" type="text" placeholder="e.g. Star Health" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Holder Name</label>
+          <input id="newDocHolder" type="text" value="" placeholder="Full name on document" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none" />
+        </div>
+        <div class="pt-2 flex gap-2">
+          <button type="button" data-close="addModal" class="flex-1 h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">Save to Vault</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create Pack Modal -->
+  <div id="createPackModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="createPackModal"></div>
+    <div class="modal-panel relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="font-bold text-slate-900 text-base">Create Document Pack</h2>
+        <button data-close="createPackModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="createPackForm" class="p-5 overflow-y-auto space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Pack Name</label>
+          <input id="newPackName" type="text" required placeholder="e.g. Home Loan Pack" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+          <input id="newPackDesc" type="text" placeholder="Short note for when you use this bundle" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-2">Select Documents</label>
+          <div id="packDocCheckboxes" class="space-y-1.5 max-h-56 overflow-y-auto pr-1"></div>
+        </div>
+        <div class="pt-2 flex gap-2">
+          <button type="button" data-close="createPackModal" class="flex-1 h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">Create Pack</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Safe Link Viewer Simulation Modal -->
+  <div id="linkViewerModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/75 backdrop-blur-xs" data-close="linkViewerModal"></div>
+    <div class="modal-panel relative w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+        <div class="flex items-center gap-2 text-xs font-semibold">
+          <i data-lucide="eye" class="w-4 h-4 text-emerald-400"></i>
+          <span>View-Only Safe Link Preview</span>
+        </div>
+        <button data-close="linkViewerModal" class="text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="linkViewerBody" class="p-5"></div>
+    </div>
+  </div>
+
+  <!-- Account & Settings Modal -->
+  <div id="accountModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="accountModal"></div>
+    <div class="modal-panel relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="font-bold text-slate-900 text-base">Your Vault Account</h2>
+        <button data-close="accountModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+          <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-sm" id="accountAvatar">VT</div>
+          <div class="min-w-0">
+            <p class="font-bold text-sm text-slate-900 truncate" id="accountNameDisplay">Local User</p>
+            <p class="text-xs text-slate-500 truncate" id="accountEmailDisplay">Stored on this device</p>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <button type="button" id="accountLockBtn" class="w-full h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+            <i data-lucide="lock" class="w-4 h-4 text-slate-500"></i>
+            <span>Lock Vault Now (Require PIN)</span>
+          </button>
+          <button type="button" id="loadDemoDataBtn" class="w-full h-10 px-3.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-2 transition">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Load Sample Demo Documents</span>
+          </button>
+          <button type="button" id="openResetConfirmBtn" class="w-full h-10 px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center gap-2 transition">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>Reset Vault &amp; Sign Out</span>
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-400 text-center leading-relaxed">
+          All documents, uploaded images/PDFs, and your hashed PIN are stored privately inside this browser.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Vault Confirmation Modal -->
+  <div id="resetConfirmModal" class="hidden fixed inset-0 z-[65] flex items-center justify-center p-4">
+    <div class="modal-backdrop absolute inset-0 bg-slate-950/70 backdrop-blur-xs" data-close="resetConfirmModal"></div>
+    <div class="modal-panel relative w-full max-w-sm bg-white rounded-3xl shadow-2xl p-6 text-center space-y-4">
+      <div class="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+        <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <h3 class="font-bold text-slate-900 text-base">Reset Entire Vault?</h3>
+        <p class="text-xs text-slate-500 mt-1">This deletes your local account, PIN, uploaded documents, packs, and safe links from this browser.</p>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" data-close="resetConfirmModal" class="flex-1 h-10 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+        <button type="button" id="confirmResetVaultBtn" class="flex-1 h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold">Yes, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Real Clean-Start Auth Gate (Create Vault / PIN Unlock) -->
+  <div id="lockScreen" class="fixed inset-0 z-[60] bg-slate-950 text-white flex flex-col items-center justify-center p-5 overflow-y-auto">
+    <div class="w-full max-w-sm">
+      <!-- Brand -->
+      <div class="flex flex-col items-center text-center mb-6">
+        <div class="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center mb-3.5 shadow-lg">
+          <i data-lucide="shield-check" class="w-7 h-7 text-emerald-400"></i>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight">VaultTap</h1>
+        <p class="text-xs text-slate-400 mt-1">Private document wallet &amp; 1-tap safe send</p>
+      </div>
+
+      <!-- First-time Setup / Create Account Form -->
+      <form id="setupVaultForm" class="bg-white/5 border border-white/10 rounded-3xl p-5 space-y-3.5 backdrop-blur-sm">
+        <div class="text-center mb-1">
+          <h2 class="font-bold text-base">Create Your Vault</h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">Start fresh with zero sample files.</p>
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium text-slate-300 mb-1">Your Name</label>
+          <input id="setupName" type="text" required placeholder="e.g. Shubham Sharma" class="w-full h-10 px-3 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/40" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium text-slate-300 mb-1">Email Address</label>
+          <input id="setupEmail" type="email" required placeholder="you@example.com" class="w-full h-10 px-3 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/40" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-300 mb-1">4-Digit PIN</label>
+            <input id="setupPin" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" required placeholder="••••" class="w-full h-10 px-3 text-center tracking-widest font-mono rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/40" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-300 mb-1">Confirm PIN</label>
+            <input id="setupPinConfirm" type="password" inputmode="numeric" maxlength="4" pattern="\d{4}" required placeholder="••••" class="w-full h-10 px-3 text-center tracking-widest font-mono rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/40" />
+          </div>
+        </div>
+        <p id="setupError" class="hidden text-xs text-red-400 text-center font-medium"></p>
+        <button type="submit" class="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg">
+          Create Empty Vault
+        </button>
+        <p class="text-[10px] text-slate-400 text-center leading-snug pt-0.5">
+          Stored privately on this device. Your PIN is hashed locally.
+        </p>
+      </form>
+
+      <!-- Returning User PIN Unlock Form -->
+      <form id="unlockVaultForm" class="hidden bg-white/5 border border-white/10 rounded-3xl p-5 space-y-4 backdrop-blur-sm">
+        <div class="text-center">
+          <div class="w-11 h-11 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold text-sm flex items-center justify-center mx-auto mb-2" id="unlockAvatar">VT</div>
+          <h2 class="font-bold text-base" id="unlockWelcome">Welcome back</h2>
+          <p class="text-[11px] text-slate-400 truncate" id="unlockEmail"></p>
+        </div>
+        <div>
+          <input id="unlockPinInput" type="password" inputmode="numeric" maxlength="4" placeholder="Enter 4-digit PIN" class="w-full h-12 px-4 text-center tracking-[0.4em] font-mono text-lg rounded-xl bg-white/10 border border-white/15 text-white placeholder:tracking-normal placeholder:text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/40" />
+        </div>
+        <p id="unlockError" class="hidden text-xs text-red-400 text-center font-medium">Incorrect PIN. Please try again.</p>
+        <button type="submit" class="w-full h-11 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-bold text-sm transition flex items-center justify-center gap-2">
+          <i data-lucide="unlock" class="w-4 h-4"></i>
+          <span>Unlock Vault</span>
+        </button>
+        <button type="button" id="forgotPinResetBtn" class="w-full text-[11px] text-slate-400 hover:text-white underline underline-offset-2 transition">
+          Forgot PIN? Reset local vault
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-sm"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'vaulttap_vault_v2';
+      const IDB_NAME = 'vaulttap_files_db';
+      const IDB_STORE = 'files';
+      const TODAY_STR = '2026-12-24';
+      const TODAY_LABEL = '24 Dec 2026';
+
+      const DEFAULT_DOCS = [
+        {
+          id: 'aadhaar',
+          title: 'Aadhaar Card',
+          category: 'Identity',
+          issuer: 'UIDAI (Sample)',
+          holder: 'Aarav Mehta',
+          number: '4829 6173 9012',
+          maskedNumber: 'XXXX XXXX 9012',
+          accent: '#1d4ed8',
+          bgGradient: ['#0f295c', '#1e40af'],
+          expiry: null,
+          verified: true,
+          size: '0.4 MB',
+          reminder: false,
+          fields: [
+            { label: 'Aadhaar No.', value: '4829 6173 9012', sensitive: true },
+            { label: 'Date of Birth', value: '14 Aug 1995' },
+            { label: 'Address', value: '402, Green Park, Dombivli East' }
+          ]
+        },
+        {
+          id: 'pan',
+          title: 'PAN Card',
+          category: 'Identity',
+          issuer: 'Income Tax Dept (Sample)',
+          holder: 'Aarav Mehta',
+          number: 'ABCDE4821F',
+          maskedNumber: 'XXXXX4821F',
+          accent: '#0f766e',
+          bgGradient: ['#134e4a', '#0f766e'],
+          expiry: null,
+          verified: true,
+          size: '0.3 MB',
+          reminder: false,
+          fields: [
+            { label: 'PAN Number', value: 'ABCDE4821F', sensitive: true },
+            { label: "Father's Name", value: 'Rajesh Mehta' },
+            { label: 'DOB', value: '14/08/1995' }
+          ]
+        },
+        {
+          id: 'passport',
+          title: 'Indian Passport',
+          category: 'Travel',
+          issuer: 'MEA India (Sample)',
+          holder: 'Aarav Mehta',
+          number: 'Z4928173',
+          maskedNumber: 'XXXX8173',
+          accent: '#1e3a8a',
+          bgGradient: ['#172554', '#312e81'],
+          expiry: '2027-02-12',
+          verified: true,
+          size: '1.1 MB',
+          reminder: true,
+          fields: [
+            { label: 'Passport No.', value: 'Z4928173', sensitive: true },
+            { label: 'Place of Issue', value: 'Mumbai' },
+            { label: 'Expiry Date', value: '12 Feb 2027' }
+          ]
+        },
+        {
+          id: 'dl',
+          title: 'Driving Licence',
+          category: 'Vehicle',
+          issuer: 'RTO MH-05 (Sample)',
+          holder: 'Aarav Mehta',
+          number: 'MH0520190048219',
+          maskedNumber: 'MH05XXXXXXX8219',
+          accent: '#4338ca',
+          bgGradient: ['#1e1b4b', '#3730a3'],
+          expiry: '2035-08-14',
+          verified: true,
+          size: '0.5 MB',
+          reminder: false,
+          fields: [
+            { label: 'Licence No.', value: 'MH0520190048219', sensitive: true },
+            { label: 'Class', value: 'LMV, MCWG' },
+            { label: 'Valid Till', value: '14 Aug 2035' }
+          ]
+        },
+        {
+          id: 'puc',
+          title: 'PUC Certificate',
+          category: 'Vehicle',
+          issuer: 'MH Emission Center (Sample)',
+          holder: 'MH05 DR 4821',
+          number: 'PUC-2026-99104',
+          maskedNumber: 'PUC-XXXX-9104',
+          accent: '#b45309',
+          bgGradient: ['#78350f', '#b45309'],
+          expiry: '2027-01-05',
+          verified: true,
+          size: '0.2 MB',
+          reminder: true,
+          fields: [
+            { label: 'Cert. No.', value: 'PUC-2026-99104' },
+            { label: 'Vehicle Reg.', value: 'MH05 DR 4821' },
+            { label: 'Valid Until', value: '05 Jan 2027' }
+          ]
+        },
+        {
+          id: 'rc',
+          title: 'Vehicle RC',
+          category: 'Vehicle',
+          issuer: 'Parivahan (Sample)',
+          holder: 'Aarav Mehta',
+          number: 'MH05 DR 4821',
+          maskedNumber: 'MH05 XX 4821',
+          accent: '#334155',
+          bgGradient: ['#0f172a', '#334155'],
+          expiry: '2036-03-19',
+          verified: true,
+          size: '0.6 MB',
+          reminder: false,
+          fields: [
+            { label: 'Reg. Number', value: 'MH05 DR 4821' },
+            { label: 'Fuel Type', value: 'Petrol' },
+            { label: 'Reg. Valid Till', value: '19 Mar 2036' }
+          ]
+        },
+        {
+          id: 'resume',
+          title: 'Resume 2026.pdf',
+          category: 'Career',
+          issuer: 'Personal File',
+          holder: 'Aarav Mehta',
+          number: 'v4.2 Product',
+          maskedNumber: 'v4.2 Product',
+          accent: '#0f172a',
+          bgGradient: ['#18181b', '#3f3f46'],
+          expiry: null,
+          verified: false,
+          size: '0.3 MB',
+          reminder: false,
+          fields: [
+            { label: 'Role', value: 'Senior Product Designer' },
+            { label: 'Email', value: 'aarav.mehta@example.com' },
+            { label: 'Updated', value: '18 Dec 2026' }
+          ]
+        },
+        {
+          id: 'insurance',
+          title: 'Motor Insurance',
+          category: 'Vehicle',
+          issuer: 'HDFC ERGO (Sample)',
+          holder: 'Aarav Mehta',
+          number: '231120498817',
+          maskedNumber: 'XXXXXXXX8817',
+          accent: '#be123c',
+          bgGradient: ['#881337', '#be123c'],
+          expiry: '2026-12-10',
+          verified: true,
+          size: '0.8 MB',
+          reminder: true,
+          fields: [
+            { label: 'Policy No.', value: '231120498817', sensitive: true },
+            { label: 'IDV Cover', value: '₹6,40,000' },
+            { label: 'Expired On', value: '10 Dec 2026' }
+          ]
+        }
+      ];
+
+      const DEFAULT_PACKS = [
+        {
+          id: 'pack-kyc',
+          name: 'KYC Pack',
+          description: 'Instant identity & tax proof for banks, brokers, and SIM cards.',
+          docIds: ['aadhaar', 'pan'],
+          color: 'from-blue-600 to-indigo-700',
+          icon: 'badge-check'
+        },
+        {
+          id: 'pack-travel',
+          name: 'Travel & Hotel Pack',
+          description: 'Ready for airport check-ins, hotel desks, and car rentals.',
+          docIds: ['passport', 'aadhaar', 'dl'],
+          color: 'from-emerald-600 to-teal-700',
+          icon: 'plane'
+        },
+        {
+          id: 'pack-road',
+          name: 'Vehicle & Road Pack',
+          description: 'All highway inspection papers in one tap.',
+          docIds: ['dl', 'rc', 'puc', 'insurance'],
+          color: 'from-amber-600 to-orange-700',
+          icon: 'car'
+        },
+        {
+          id: 'pack-job',
+          name: 'Job Onboarding Pack',
+          description: 'Resume plus government IDs for HR verification.',
+          docIds: ['resume', 'pan', 'aadhaar'],
+          color: 'from-slate-800 to-slate-950',
+          icon: 'briefcase'
+        }
+      ];
+
+      const DEFAULT_LINKS = [
+        {
+          id: 'lnk-demo1',
+          url: 'https://vaulttap.app/s/k9x2-m4q8',
+          targetLabel: 'KYC Pack (2 docs)',
+          docIds: ['aadhaar', 'pan'],
+          purpose: 'Rent Agreement Only',
+          masked: true,
+          watermark: true,
+          expiresLabel: '24 Hours',
+          pin: '1234',
+          views: 1,
+          revoked: false,
+          createdAt: 'Today, 6:15 PM'
+        }
+      ];
+
+      async function hashPin(pin) {
+        const str = 'vt-salt-v2:' + String(pin);
+        if (window.crypto && window.crypto.subtle) {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+        // Fallback deterministic hash for non-HTTPS preview contexts
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return 'fb-' + (h >>> 0).toString(16);
+      }
+
+      function openFilesDb() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) return reject(new Error('No IndexedDB'));
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+              req.result.createObjectStore(IDB_STORE);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function idbPutFile(id, payload) {
+        try {
+          const db = await openFilesDb();
+          await new Promise((res, rej) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).put(payload, id);
+            tx.oncomplete = res;
+            tx.onerror = () => rej(tx.error);
+          });
+        } catch (e) {}
+      }
+
+      async function idbDeleteFile(id) {
+        try {
+          const db = await openFilesDb();
+          await new Promise((res, rej) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).delete(id);
+            tx.oncomplete = res;
+            tx.onerror = () => rej(tx.error);
+          });
+        } catch (e) {}
+      }
+
+      async function idbClearAllFiles() {
+        try {
+          const db = await openFilesDb();
+          await new Promise((res, rej) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).clear();
+            tx.oncomplete = res;
+            tx.onerror = () => rej(tx.error);
+          });
+        } catch (e) {}
+      }
+
+      async function idbLoadAllFiles() {
+        try {
+          const db = await openFilesDb();
+          await new Promise((res) => {
+            const tx = db.transaction(IDB_STORE, 'readonly');
+            const store = tx.objectStore(IDB_STORE);
+            const req = store.openCursor();
+            req.onsuccess = (ev) => {
+              const cur = ev.target.result;
+              if (cur) {
+                runtimeFiles[cur.key] = cur.value;
+                cur.continue();
+              } else {
+                res();
+              }
+            };
+            req.onerror = () => res();
+          });
+        } catch (e) {}
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.docs) && Array.isArray(parsed.packs)) {
+              return parsed;
+            }
+          }
+        } catch (e) {}
+        return {
+          account: null,
+          docs: [],
+          packs: [],
+          links: []
+        };
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            account: state.account,
+            docs: state.docs,
+            packs: state.packs,
+            links: state.links
+          }));
+        } catch (e) {}
+      }
+
+      const persisted = loadState();
+      const runtimeFiles = {}; // In-memory store for uploaded real images/PDFs (avoids localStorage quota issues)
+      const pendingUpload = { dataUrl: null, fileType: null, fileName: null, pdfBase64: null, sizeLabel: '0.4 MB' };
+      const imageCache = {};
+
+      const state = {
+        account: persisted.account || null,
+        unlocked: false,
+        docs: persisted.docs || [],
+        packs: persisted.packs || [],
+        links: persisted.links || [],
+        activeTab: 'docs',
+        category: 'All',
+        search: '',
+        sendContext: { docIds: [], title: '' },
+        sendMode: 'direct',
+        detailDocId: null,
+        redactBoxes: [] // [{x,y,w,h}] in canvas coords
+      };
+
+      // Helpers
+      function daysUntil(dateStr) {
+        if (!dateStr) return null;
+        const today = new Date(TODAY_STR + 'T00:00:00');
+        const target = new Date(dateStr + 'T00:00:00');
+        return Math.round((target - today) / (1000 * 60 * 60 * 24));
+      }
+
+      function formatDate(dateStr) {
+        if (!dateStr) return 'No expiry';
+        const d = new Date(dateStr + 'T00:00:00');
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      }
+
+      function maskString(str) {
+        if (!str) return '';
+        const clean = String(str);
+        if (clean.length <= 4) return 'XXXX';
+        let visible = 0;
+        let out = '';
+        for (let i = clean.length - 1; i >= 0; i--) {
+          const ch = clean[i];
+          if (ch === ' ' || ch === '-') {
+            out = ch + out;
+          } else if (visible < 4) {
+            out = ch + out;
+            visible++;
+          } else {
+            out = 'X' + out;
+          }
+        }
+        return out;
+      }
+
+      function showToast(message, type = 'dark') {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const bg = type === 'success'
+          ? 'bg-emerald-700 text-white'
+          : type === 'warning'
+            ? 'bg-amber-600 text-white'
+            : 'bg-slate-900 text-white';
+        el.className = `toast-enter ${bg} px-4 py-2.5 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2 pointer-events-auto max-w-full`;
+        el.innerHTML = `<i data-lucide="${type === 'success' ? 'check-circle-2' : type === 'warning' ? 'alert-circle' : 'info'}" class="w-4 h-4 shrink-0"></i><span class="truncate">${escapeHtml(message)}</span>`;
+        container.appendChild(el);
+        if (window.lucide) lucide.createIcons({ root: el });
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(8px)';
+          el.style.transition = 'all 0.2s ease';
+          setTimeout(() => el.remove(), 220);
+        }, 2500);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, s => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[s]));
+      }
+
+      function copyText(text, label) {
+        const done = () => showToast(`Copied ${label || 'value'} to clipboard`, 'success');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+        } else {
+          fallbackCopy(text, done);
+        }
+      }
+
+      function fallbackCopy(text, cb) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+        if (cb) cb();
+      }
+
+      function refreshIcons() {
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function openModal(id) {
+        const m = document.getElementById(id);
+        if (m) m.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeModal(id) {
+        const m = document.getElementById(id);
+        if (m) m.classList.add('hidden');
+        const anyOpen = Array.from(document.querySelectorAll('[id$="Modal"], #lockScreen')).some(el => !el.classList.contains('hidden'));
+        if (!anyOpen) document.body.style.overflow = '';
+      }
+
+      // Close modal listeners
+      document.querySelectorAll('[data-close]').forEach(el => {
+        el.addEventListener('click', () => closeModal(el.dataset.close));
+      });
+
+      // Navigation
+      function switchTab(tab) {
+        state.activeTab = tab;
+        ['docs', 'packs', 'expiry', 'links'].forEach(t => {
+          const sec = document.getElementById('tab-' + t);
+          if (sec) sec.classList.toggle('hidden', t !== tab);
+        });
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+          const active = btn.dataset.tab === tab;
+          if (btn.closest('#desktopNav')) {
+            btn.className = active
+              ? 'nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5 bg-white text-slate-900 shadow-xs'
+              : 'nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900';
+          } else {
+            btn.className = active
+              ? 'nav-tab py-1.5 rounded-lg text-xs font-semibold flex flex-col items-center gap-0.5 relative transition bg-slate-100 text-slate-900'
+              : 'nav-tab py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 relative transition text-slate-500';
+          }
+        });
+        renderAll();
+      }
+
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      document.getElementById('goToExpiryBtn').addEventListener('click', () => switchTab('expiry'));
+
+      // Auth Gate (Create Vault / Real PIN Unlock / Account Settings / Reset)
+      function getInitials(name) {
+        return String(name || 'VT').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'VT';
+      }
+
+      function updateAccountUi() {
+        const sub = document.getElementById('headerUserSubtitle');
+        if (state.account) {
+          sub.textContent = state.account.name + ' • Local encrypted vault';
+          document.getElementById('accountAvatar').textContent = getInitials(state.account.name);
+          document.getElementById('accountNameDisplay').textContent = state.account.name;
+          document.getElementById('accountEmailDisplay').textContent = state.account.email;
+          document.getElementById('newDocHolder').value = state.account.name;
+        } else {
+          sub.textContent = 'On-device encrypted workspace';
+        }
+      }
+
+      function showAuthScreen() {
+        const screen = document.getElementById('lockScreen');
+        const setupForm = document.getElementById('setupVaultForm');
+        const unlockForm = document.getElementById('unlockVaultForm');
+        state.unlocked = false;
+        screen.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        if (state.account && state.account.pinHash) {
+          setupForm.classList.add('hidden');
+          unlockForm.classList.remove('hidden');
+          document.getElementById('unlockAvatar').textContent = getInitials(state.account.name);
+          document.getElementById('unlockWelcome').textContent = `Welcome back, ${state.account.name.split(' ')[0]}`;
+          document.getElementById('unlockEmail').textContent = state.account.email;
+          document.getElementById('unlockPinInput').value = '';
+          document.getElementById('unlockError').classList.add('hidden');
+        } else {
+          unlockForm.classList.add('hidden');
+          setupForm.classList.remove('hidden');
+          document.getElementById('setupError').classList.add('hidden');
+        }
+        refreshIcons();
+      }
+
+      function hideAuthScreen() {
+        state.unlocked = true;
+        document.getElementById('lockScreen').classList.add('hidden');
+        document.body.style.overflow = '';
+        updateAccountUi();
+        renderAll();
+      }
+
+      document.getElementById('setupVaultForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('setupName').value.trim();
+        const email = document.getElementById('setupEmail').value.trim();
+        const pin = document.getElementById('setupPin').value.trim();
+        const confirm = document.getElementById('setupPinConfirm').value.trim();
+        const err = document.getElementById('setupError');
+
+        if (!/^\d{4}$/.test(pin)) {
+          err.textContent = 'PIN must be exactly 4 digits.';
+          err.classList.remove('hidden');
+          return;
+        }
+        if (pin !== confirm) {
+          err.textContent = 'PINs do not match.';
+          err.classList.remove('hidden');
+          return;
+        }
+        err.classList.add('hidden');
+        const pinHash = await hashPin(pin);
+        state.account = { name, email, pinHash, createdAt: TODAY_STR };
+        state.docs = [];
+        state.packs = [];
+        state.links = [];
+        saveState();
+        hideAuthScreen();
+        showToast(`Welcome, ${name.split(' ')[0]}! Your empty vault is ready.`, 'success');
+      });
+
+      document.getElementById('unlockVaultForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const attempt = document.getElementById('unlockPinInput').value.trim();
+        const err = document.getElementById('unlockError');
+        const hash = await hashPin(attempt);
+        if (state.account && hash === state.account.pinHash) {
+          err.classList.add('hidden');
+          hideAuthScreen();
+          showToast('Vault unlocked', 'success');
+        } else {
+          err.classList.remove('hidden');
+          document.getElementById('unlockPinInput').value = '';
+        }
+      });
+
+      document.getElementById('lockVaultBtn').addEventListener('click', () => {
+        showAuthScreen();
+      });
+
+      document.getElementById('accountMenuBtn').addEventListener('click', () => {
+        updateAccountUi();
+        openModal('accountModal');
+        refreshIcons();
+      });
+
+      document.getElementById('accountLockBtn').addEventListener('click', () => {
+        closeModal('accountModal');
+        showAuthScreen();
+      });
+
+      document.getElementById('openResetConfirmBtn').addEventListener('click', () => {
+        closeModal('accountModal');
+        openModal('resetConfirmModal');
+        refreshIcons();
+      });
+
+      document.getElementById('forgotPinResetBtn').addEventListener('click', () => {
+        openModal('resetConfirmModal');
+        refreshIcons();
+      });
+
+      document.getElementById('confirmResetVaultBtn').addEventListener('click', async () => {
+        Object.keys(runtimeFiles).forEach(k => delete runtimeFiles[k]);
+        await idbClearAllFiles();
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        state.account = null;
+        state.docs = [];
+        state.packs = [];
+        state.links = [];
+        closeModal('resetConfirmModal');
+        document.getElementById('setupVaultForm').reset();
+        showAuthScreen();
+        showToast('Vault reset to fresh state', 'warning');
+      });
+
+      document.getElementById('loadDemoDataBtn').addEventListener('click', () => {
+        state.docs = JSON.parse(JSON.stringify(DEFAULT_DOCS));
+        state.packs = JSON.parse(JSON.stringify(DEFAULT_PACKS));
+        state.links = JSON.parse(JSON.stringify(DEFAULT_LINKS));
+        saveState();
+        closeModal('accountModal');
+        renderAll();
+        showToast('Sample demo documents loaded', 'success');
+      });
+
+      // Badges & Expiry Banner
+      function renderBadges() {
+        const attention = state.docs.filter(d => {
+          const days = daysUntil(d.expiry);
+          return days !== null && days <= 90;
+        });
+        const expired = attention.filter(d => daysUntil(d.expiry) < 0);
+        const activeLinks = state.links.filter(l => !l.revoked);
+
+        ['expiryBadgeDesktop', 'expiryBadgeMobile'].forEach(id => {
+          const el = document.getElementById(id);
+          if (attention.length > 0) {
+            el.textContent = attention.length;
+            el.classList.remove('hidden');
+          } else {
+            el.classList.add('hidden');
+          }
+        });
+        ['linksBadgeDesktop', 'linksBadgeMobile'].forEach(id => {
+          const el = document.getElementById(id);
+          if (activeLinks.length > 0) {
+            el.textContent = activeLinks.length;
+            el.classList.remove('hidden');
+          } else {
+            el.classList.add('hidden');
+          }
+        });
+
+        const banner = document.getElementById('expiryAlertBanner');
+        if (attention.length > 0) {
+          banner.classList.remove('hidden');
+          const title = document.getElementById('expiryAlertTitle');
+          const sub = document.getElementById('expiryAlertSub');
+          title.textContent = `${attention.length} document${attention.length > 1 ? 's' : ''} need renewal attention`;
+          sub.textContent = expired.length > 0
+            ? `${expired.length} expired (${expired[0].title}) and ${attention.length - expired.length} expiring soon.`
+            : `${attention[0].title} expires in ${daysUntil(attention[0].expiry)} days.`;
+        } else {
+          banner.classList.add('hidden');
+        }
+      }
+
+      // Render Documents Tab
+      function renderCategoryFilters() {
+        const cats = ['All', 'Identity', 'Travel', 'Vehicle', 'Career'];
+        const container = document.getElementById('categoryFilters');
+        container.innerHTML = cats.map(cat => {
+          const count = cat === 'All' ? state.docs.length : state.docs.filter(d => d.category === cat).length;
+          const active = state.category === cat;
+          return `<button data-cat="${cat}" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 border ${
+            active
+              ? 'bg-slate-900 text-white border-slate-900'
+              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900'
+          }"><span>${cat}</span><span class="text-[10px] px-1.5 py-0.2 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}">${count}</span></button>`;
+        }).join('');
+
+        container.querySelectorAll('.cat-pill').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.category = btn.dataset.cat;
+            renderDocsTab();
+          });
+        });
+      }
+
+      function getDocMedia(doc) {
+        return runtimeFiles[doc.id] || (doc.mediaType ? { type: doc.mediaType, dataUrl: doc.mediaDataUrl, pdfBase64: doc.pdfBase64, fileName: doc.fileName } : null);
+      }
+
+      function renderMiniCard(doc, compact = false) {
+        const [c1, c2] = doc.bgGradient || ['#0f172a', '#334155'];
+        const media = getDocMedia(doc);
+        const bgStyle = media && media.type === 'image' && media.dataUrl
+          ? `background: linear-gradient(180deg, rgba(15,23,42,0.55) 0%, rgba(15,23,42,0.78) 100%), url('${media.dataUrl}') center/cover no-repeat;`
+          : `background: linear-gradient(135deg, ${c1}, ${c2});`;
+        const fileBadge = media
+          ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/40 text-[9px] font-bold uppercase shrink-0">${media.type === 'pdf' ? 'PDF' : 'IMG'}</span>`
+          : '';
+        return `
+          <div class="rounded-xl p-3.5 text-white relative overflow-hidden ${compact ? '' : 'h-28'} flex flex-col justify-between" style="${bgStyle}">
+            <div class="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/10"></div>
+            <div class="absolute -left-4 -bottom-8 w-20 h-20 rounded-full bg-white/5"></div>
+            <div class="flex items-start justify-between gap-2 relative z-10">
+              <div class="min-w-0">
+                <p class="text-[10px] font-medium uppercase tracking-wider text-white/75 truncate">${escapeHtml(doc.issuer)}</p>
+                <p class="text-sm font-bold tracking-tight truncate">${escapeHtml(doc.title)}</p>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">${fileBadge}${doc.verified ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/15 backdrop-blur-xs text-[10px] font-semibold"><i data-lucide="badge-check" class="w-3 h-3 text-emerald-300"></i>Verified</span>` : ''}</div>
+            </div>
+            <div class="flex items-end justify-between gap-2 relative z-10">
+              <div class="min-w-0">
+                <p class="text-[10px] text-white/65 truncate">${escapeHtml(doc.holder)}</p>
+                <p class="font-mono text-xs font-semibold tracking-wider truncate">${escapeHtml(doc.maskedNumber || maskString(doc.number))}</p>
+              </div>
+              <span class="text-[10px] font-medium text-white/70 shrink-0">${escapeHtml(doc.size)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      function getStatusPill(doc) {
+        const d = daysUntil(doc.expiry);
+        if (d === null) return `<span class="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">Lifetime</span>`;
+        if (d < 0) return `<span class="text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-md">Expired</span>`;
+        if (d <= 60) return `<span class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">${d}d left</span>`;
+        return `<span class="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md">Valid till ${formatDate(doc.expiry).slice(-4)}</span>`;
+      }
+
+      function renderDocsTab() {
+        renderCategoryFilters();
+        const q = state.search.trim().toLowerCase();
+        const filtered = state.docs.filter(d => {
+          const matchCat = state.category === 'All' || d.category === state.category;
+          const matchQ = !q || d.title.toLowerCase().includes(q) || d.issuer.toLowerCase().includes(q) || d.number.toLowerCase().includes(q) || d.category.toLowerCase().includes(q);
+          return matchCat && matchQ;
+        });
+
+        const grid = document.getElementById('docsGrid');
+        const empty = document.getElementById('docsEmptyState');
+        if (state.docs.length === 0) {
+          grid.innerHTML = '';
+          empty.classList.remove('hidden');
+          empty.innerHTML = `
+            <div class="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-3 shadow-sm">
+              <i data-lucide="folder-plus" class="w-7 h-7"></i>
+            </div>
+            <p class="font-bold text-slate-900 text-base">Your vault is empty</p>
+            <p class="text-sm text-slate-500 mt-1 max-w-sm mx-auto">Upload your first real JPG, PNG, or PDF document to start masking, watermarking, and sharing safely.</p>
+            <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <button type="button" id="emptyAddDocBtn" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>Add Your First Document</span>
+              </button>
+              <button type="button" id="emptyLoadDemoBtn" class="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold transition">
+                Load sample demo
+              </button>
+            </div>
+          `;
+          document.getElementById('emptyAddDocBtn').addEventListener('click', () => document.getElementById('openAddModalBtn').click());
+          document.getElementById('emptyLoadDemoBtn').addEventListener('click', () => document.getElementById('loadDemoDataBtn').click());
+          refreshIcons();
+          return;
+        }
+        if (filtered.length === 0) {
+          grid.innerHTML = '';
+          empty.classList.remove('hidden');
+          empty.innerHTML = `
+            <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="file-search" class="w-6 h-6"></i>
+            </div>
+            <p class="font-semibold text-slate-800">No matching documents</p>
+            <p class="text-sm text-slate-500 mt-1">Try a different keyword or clear the category filter.</p>
+            <button type="button" id="clearFiltersBtnDynamic" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition">Clear filters</button>
+          `;
+          document.getElementById('clearFiltersBtnDynamic').addEventListener('click', () => {
+            state.search = '';
+            state.category = 'All';
+            document.getElementById('searchInput').value = '';
+            renderDocsTab();
+          });
+          refreshIcons();
+          return;
+        }
+        empty.classList.add('hidden');
+
+        grid.innerHTML = filtered.map(doc => {
+          const primaryField = doc.fields[0] || { label: 'ID', value: doc.number };
+          return `
+            <article class="doc-card bg-white rounded-2xl border border-slate-200/85 p-3.5 flex flex-col gap-3">
+              <div class="cursor-pointer" data-detail="${doc.id}">
+                ${renderMiniCard(doc)}
+              </div>
+
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" data-copy-val="${escapeHtml(primaryField.value)}" data-copy-lbl="${escapeHtml(primaryField.label)}" class="chip-copy min-w-0 flex-1 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-left transition">
+                  <div class="min-w-0">
+                    <span class="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">${escapeHtml(primaryField.label)}</span>
+                    <span class="block text-xs font-mono font-semibold text-slate-800 truncate">${escapeHtml(primaryField.value)}</span>
+                  </div>
+                  <i data-lucide="copy" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                </button>
+                <div class="shrink-0">
+                  ${getStatusPill(doc)}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 pt-0.5">
+                <button type="button" data-detail="${doc.id}" class="flex-1 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                  <span>Details</span>
+                </button>
+                <button type="button" data-send-doc="${doc.id}" class="flex-1 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>Safe Send</span>
+                </button>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('[data-copy-val]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            copyText(btn.dataset.copyVal, btn.dataset.copyLbl);
+          });
+        });
+        grid.querySelectorAll('[data-detail]').forEach(el => {
+          el.addEventListener('click', () => openDetailModal(el.dataset.detail));
+        });
+        grid.querySelectorAll('[data-send-doc]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const doc = state.docs.find(d => d.id === btn.dataset.sendDoc);
+            if (doc) openSendStudio([doc.id], doc.title);
+          });
+        });
+
+        refreshIcons();
+      }
+
+      document.getElementById('searchInput').addEventListener('input', (e) => {
+        state.search = e.target.value;
+        renderDocsTab();
+      });
+      document.getElementById('clearFiltersBtn').addEventListener('click', () => {
+        state.search = '';
+        state.category = 'All';
+        document.getElementById('searchInput').value = '';
+        renderDocsTab();
+      });
+
+      // Render Packs Tab
+      function renderPacksTab() {
+        const grid = document.getElementById('packsGrid');
+        if (state.packs.length === 0) {
+          grid.innerHTML = `
+            <div class="md:col-span-2 bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center">
+              <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="layers" class="w-6 h-6"></i>
+              </div>
+              <p class="font-semibold text-slate-900">No document packs yet</p>
+              <p class="text-sm text-slate-500 mt-1">Group docs like Aadhaar + PAN into a reusable 1-tap bundle.</p>
+              <button type="button" id="emptyNewPackBtn" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition">Create Your First Pack</button>
+            </div>
+          `;
+          document.getElementById('emptyNewPackBtn').addEventListener('click', () => document.getElementById('openCreatePackBtn').click());
+          refreshIcons();
+          return;
+        }
+        grid.innerHTML = state.packs.map(pack => {
+          const validDocs = pack.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+          const totalMb = validDocs.reduce((acc, d) => acc + (parseFloat(d.size) || 0.3), 0).toFixed(1);
+          return `
+            <div class="doc-card bg-white rounded-2xl border border-slate-200/85 p-5 flex flex-col gap-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-start gap-3 min-w-0">
+                  <div class="w-11 h-11 rounded-2xl bg-gradient-to-br ${pack.color || 'from-slate-800 to-slate-950'} text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <i data-lucide="${pack.icon || 'layers'}" class="w-5 h-5"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <h3 class="font-bold text-slate-900 text-base truncate">${escapeHtml(pack.name)}</h3>
+                    <p class="text-xs text-slate-500 mt-0.5 line-clamp-2">${escapeHtml(pack.description || 'Reusable document bundle')}</p>
+                  </div>
+                </div>
+                <button type="button" data-delete-pack="${pack.id}" title="Delete pack" class="text-slate-400 hover:text-red-500 p-1 rounded-lg transition shrink-0">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
+                ${validDocs.map(d => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium"><i data-lucide="file-text" class="w-3 h-3 text-slate-400"></i>${escapeHtml(d.title)}</span>`).join('')}
+                ${validDocs.length === 0 ? `<span class="text-xs text-slate-400 italic">No documents attached</span>` : ''}
+              </div>
+
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100 gap-3">
+                <span class="text-xs font-medium text-slate-500">${validDocs.length} doc${validDocs.length !== 1 ? 's' : ''} &bull; Merged ~${totalMb} MB</span>
+                <button type="button" data-send-pack="${pack.id}" class="inline-flex items-center gap-1.5 px-4 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition ${validDocs.length === 0 ? 'opacity-50 pointer-events-none' : ''}">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>Send Pack</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('[data-send-pack]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const pack = state.packs.find(p => p.id === btn.dataset.sendPack);
+            if (!pack) return;
+            const validIds = pack.docIds.filter(id => state.docs.some(d => d.id === id));
+            openSendStudio(validIds, `${pack.name} (${validIds.length} docs)`);
+          });
+        });
+        grid.querySelectorAll('[data-delete-pack]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.packs = state.packs.filter(p => p.id !== btn.dataset.deletePack);
+            saveState();
+            renderPacksTab();
+            showToast('Pack removed');
+          });
+        });
+        refreshIcons();
+      }
+
+      // Render Expiry Radar Tab
+      function renderExpiryTab() {
+        const dated = state.docs
+          .filter(d => d.expiry)
+          .map(d => ({ ...d, days: daysUntil(d.expiry) }))
+          .sort((a, b) => a.days - b.days);
+
+        const expiredCount = dated.filter(d => d.days < 0).length;
+        const soonCount = dated.filter(d => d.days >= 0 && d.days <= 90).length;
+        const validCount = dated.filter(d => d.days > 90).length;
+
+        document.getElementById('expiryKpis').innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200/85 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-red-600">Expired</p>
+            <p class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">${expiredCount}</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200/85 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-600">Soon (&le;90d)</p>
+            <p class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">${soonCount}</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200/85 p-3.5 sm:p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-600">Healthy</p>
+            <p class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">${validCount}</p>
+          </div>
+        `;
+
+        const list = document.getElementById('expiryList');
+        if (dated.length === 0) {
+          list.innerHTML = `<div class="p-8 text-center text-sm text-slate-500">No documents have expiry dates detected yet.</div>`;
+          return;
+        }
+
+        list.innerHTML = dated.map(d => {
+          const isExp = d.days < 0;
+          const isSoon = d.days >= 0 && d.days <= 90;
+          const tone = isExp ? 'text-red-700 bg-red-50 border-red-200' : isSoon ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-emerald-700 bg-emerald-50 border-emerald-200';
+          const barColor = isExp ? 'bg-red-500' : isSoon ? 'bg-amber-500' : 'bg-emerald-500';
+          const pct = isExp ? 100 : Math.max(8, Math.min(100, Math.round((1 - Math.min(d.days, 365) / 365) * 100)));
+          const label = isExp ? `Expired ${Math.abs(d.days)}d ago` : `${d.days} days remaining`;
+          return `
+            <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-semibold text-sm text-slate-900">${escapeHtml(d.title)}</span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border ${tone}">${label}</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(d.issuer)} &bull; Valid till <span class="font-medium text-slate-700">${formatDate(d.expiry)}</span></p>
+                <div class="w-full max-w-xs h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
+                  <div class="h-full rounded-full ${barColor}" style="width:${pct}%"></div>
+                </div>
+              </div>
+              <button type="button" data-toggle-reminder="${d.id}" class="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                d.reminder
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }">
+                <i data-lucide="${d.reminder ? 'bell-ring' : 'bell'}" class="w-3.5 h-3.5"></i>
+                <span>${d.reminder ? 'Alert On' : 'Remind Me'}</span>
+              </button>
+            </div>
+          `;
+        }).join('');
+
+        list.querySelectorAll('[data-toggle-reminder]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const doc = state.docs.find(x => x.id === btn.dataset.toggleReminder);
+            if (!doc) return;
+            doc.reminder = !doc.reminder;
+            saveState();
+            renderExpiryTab();
+            showToast(doc.reminder ? `Renewal alert enabled for ${doc.title}` : `Alert paused for ${doc.title}`, doc.reminder ? 'success' : 'dark');
+          });
+        });
+        refreshIcons();
+      }
+
+      // Render Safe Links Tab
+      function renderLinksTab() {
+        const list = document.getElementById('linksList');
+        if (state.links.length === 0) {
+          list.innerHTML = `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">No safe links generated yet. Open any document and choose <span class="font-semibold text-slate-700">Safe Link</span> mode.</div>`;
+          return;
+        }
+        list.innerHTML = state.links.map(l => `
+          <div class="bg-white rounded-2xl border ${l.revoked ? 'border-slate-200 opacity-65' : 'border-slate-200/90'} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-sm text-slate-900">${escapeHtml(l.targetLabel)}</span>
+                ${l.revoked
+                  ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-slate-200 text-slate-600">Revoked</span>`
+                  : `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">Active &bull; ${escapeHtml(l.expiresLabel)}</span>`
+                }
+                ${l.pin ? `<span class="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200"><i data-lucide="key-round" class="w-3 h-3"></i>PIN</span>` : ''}
+              </div>
+              <p class="font-mono text-xs text-slate-600 truncate">${escapeHtml(l.url)}</p>
+              <p class="text-[11px] text-slate-500">Purpose: <span class="font-medium text-slate-700">${escapeHtml(l.purpose || 'None')}</span> &bull; Views: ${l.views} &bull; ${escapeHtml(l.createdAt)}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${!l.revoked ? `
+                <button type="button" data-copy-link="${escapeHtml(l.url)}" class="px-3 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i><span>Copy</span>
+                </button>
+                <button type="button" data-open-link="${l.id}" class="px-3 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+                  <i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Test View</span>
+                </button>
+                <button type="button" data-revoke-link="${l.id}" title="Revoke immediately" class="w-9 h-9 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition">
+                  <i data-lucide="ban" class="w-4 h-4"></i>
+                </button>
+              ` : `
+                <button type="button" data-delete-link="${l.id}" class="px-3 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">Remove</button>
+              `}
+            </div>
+          </div>
+        `).join('');
+
+        list.querySelectorAll('[data-copy-link]').forEach(btn => {
+          btn.addEventListener('click', () => copyText(btn.dataset.copyLink, 'Safe Link'));
+        });
+        list.querySelectorAll('[data-revoke-link]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const link = state.links.find(x => x.id === btn.dataset.revokeLink);
+            if (!link) return;
+            link.revoked = true;
+            saveState();
+            renderAll();
+            showToast('Link revoked immediately', 'warning');
+          });
+        });
+        list.querySelectorAll('[data-delete-link]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.links = state.links.filter(x => x.id !== btn.dataset.deleteLink);
+            saveState();
+            renderAll();
+          });
+        });
+        list.querySelectorAll('[data-open-link]').forEach(btn => {
+          btn.addEventListener('click', () => openLinkViewer(btn.dataset.openLink));
+        });
+        refreshIcons();
+      }
+
+      document.getElementById('quickNewLinkBtn').addEventListener('click', () => {
+        if (state.docs.length > 0) {
+          openSendStudio([state.docs[0].id], state.docs[0].title, 'link');
+        } else {
+          showToast('Add a document first to generate a Safe Link', 'warning');
+          document.getElementById('openAddModalBtn').click();
+        }
+      });
+
+      // Safe Link Viewer Simulation
+      function openLinkViewer(linkId) {
+        const link = state.links.find(x => x.id === linkId);
+        if (!link) return;
+        const body = document.getElementById('linkViewerBody');
+        const showProtectedDocs = () => {
+          link.views += 1;
+          if (link.expiresLabel === 'One-Time View') {
+            link.revoked = true;
+          }
+          saveState();
+          renderAll();
+          const docs = link.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+          body.innerHTML = `
+            <div class="space-y-3">
+              <div class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 font-medium flex items-center gap-2">
+                <i data-lucide="shield-alert" class="w-4 h-4 shrink-0"></i>
+                <span>View-only copy &bull; Watermarked: "${escapeHtml(link.purpose || 'Protected')}"</span>
+              </div>
+              <div class="space-y-2.5 max-h-64 overflow-y-auto">
+                ${docs.map(d => renderMiniCard({
+                  ...d,
+                  maskedNumber: link.masked ? (d.maskedNumber || maskString(d.number)) : d.number
+                }, true)).join('')}
+              </div>
+              <p class="text-[11px] text-slate-500 text-center">
+                ${link.expiresLabel === 'One-Time View' ? 'This one-time link has now self-destructed.' : `Expires automatically in ${escapeHtml(link.expiresLabel)}.`}
+              </p>
+            </div>
+          `;
+          refreshIcons();
+        };
+
+        if (link.pin) {
+          body.innerHTML = `
+            <form id="pinUnlockForm" class="space-y-4 text-center py-2">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                <i data-lucide="lock" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h3 class="font-bold text-slate-900">PIN Required</h3>
+                <p class="text-xs text-slate-500 mt-1">Enter the 4-digit PIN (Demo PIN: <span class="font-mono font-semibold text-slate-800">${escapeHtml(link.pin)}</span>)</p>
+              </div>
+              <input id="pinAttemptInput" type="text" inputmode="numeric" maxlength="4" placeholder="••••" class="w-36 mx-auto block h-11 text-center font-mono text-lg tracking-widest rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <p id="pinErrorMsg" class="hidden text-xs text-red-600 font-medium">Incorrect PIN. Try ${escapeHtml(link.pin)}.</p>
+              <button type="submit" class="w-full h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition">View Protected Document</button>
+            </form>
+          `;
+          openModal('linkViewerModal');
+          refreshIcons();
+          document.getElementById('pinUnlockForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const val = document.getElementById('pinAttemptInput').value.trim();
+            if (val === link.pin) {
+              showProtectedDocs();
+            } else {
+              document.getElementById('pinErrorMsg').classList.remove('hidden');
+            }
+          });
+        } else {
+          openModal('linkViewerModal');
+          showProtectedDocs();
+        }
+      }
+
+      // Detail Modal
+      function openDetailModal(docId) {
+        const doc = state.docs.find(d => d.id === docId);
+        if (!doc) return;
+        state.detailDocId = docId;
+        document.getElementById('detailTitle').textContent = doc.title;
+        document.getElementById('detailIssuer').textContent = `${doc.issuer} • ${doc.category}`;
+        document.getElementById('detailVisual').innerHTML = renderMiniCard(doc);
+        document.getElementById('detailFields').innerHTML = doc.fields.map(f => `
+          <button type="button" data-copy-field="${escapeHtml(f.value)}" data-copy-lbl="${escapeHtml(f.label)}" class="chip-copy w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-left transition">
+            <div class="min-w-0">
+              <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">${escapeHtml(f.label)}</span>
+              <span class="block text-sm font-mono font-semibold text-slate-900 truncate">${escapeHtml(f.value)}</span>
+            </div>
+            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 shrink-0"><i data-lucide="copy" class="w-3.5 h-3.5"></i>Copy</span>
+          </button>
+        `).join('');
+
+        document.querySelectorAll('#detailFields [data-copy-field]').forEach(btn => {
+          btn.addEventListener('click', () => copyText(btn.dataset.copyField, btn.dataset.copyLbl));
+        });
+        openModal('detailModal');
+        refreshIcons();
+      }
+
+      document.getElementById('detailSendBtn').addEventListener('click', () => {
+        const doc = state.docs.find(d => d.id === state.detailDocId);
+        closeModal('detailModal');
+        if (doc) openSendStudio([doc.id], doc.title);
+      });
+
+      document.getElementById('detailDeleteBtn').addEventListener('click', () => {
+        if (!state.detailDocId) return;
+        delete runtimeFiles[state.detailDocId];
+        idbDeleteFile(state.detailDocId);
+        state.docs = state.docs.filter(d => d.id !== state.detailDocId);
+        state.packs.forEach(p => {
+          p.docIds = p.docIds.filter(id => id !== state.detailDocId);
+        });
+        saveState();
+        closeModal('detailModal');
+        renderAll();
+        showToast('Document deleted from vault');
+      });
+
+      // Safe Send Studio & Live Canvas Watermarking
+      function setSendMode(mode) {
+        state.sendMode = mode;
+        const dBtn = document.getElementById('modeDirectBtn');
+        const lBtn = document.getElementById('modeLinkBtn');
+        const dPanel = document.getElementById('directSendPanel');
+        const lPanel = document.getElementById('safeLinkPanel');
+        if (mode === 'direct') {
+          dBtn.className = 'py-1.5 rounded-lg text-xs font-semibold transition bg-white text-slate-900 shadow-xs';
+          lBtn.className = 'py-1.5 rounded-lg text-xs font-semibold transition text-slate-600';
+          dPanel.classList.remove('hidden');
+          lPanel.classList.add('hidden');
+        } else {
+          lBtn.className = 'py-1.5 rounded-lg text-xs font-semibold transition bg-white text-indigo-700 shadow-xs';
+          dBtn.className = 'py-1.5 rounded-lg text-xs font-semibold transition text-slate-600';
+          lPanel.classList.remove('hidden');
+          dPanel.classList.add('hidden');
+        }
+      }
+
+      document.getElementById('modeDirectBtn').addEventListener('click', () => setSendMode('direct'));
+      document.getElementById('modeLinkBtn').addEventListener('click', () => setSendMode('link'));
+
+      function openSendStudio(docIds, title, initialMode = 'direct') {
+        state.sendContext = { docIds, title };
+        state.redactBoxes = [];
+        updateRedactControls();
+        document.getElementById('sendModalTitle').textContent = `Safe Send — ${title}`;
+        const chipsWrap = document.getElementById('sendPackChips');
+        if (docIds.length > 1) {
+          chipsWrap.classList.remove('hidden');
+          chipsWrap.innerHTML = docIds.map(id => {
+            const d = state.docs.find(x => x.id === id);
+            return d ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-700">${escapeHtml(d.title)}</span>` : '';
+          }).join('');
+        } else {
+          chipsWrap.classList.add('hidden');
+        }
+        setSendMode(initialMode);
+        updatePurposeChipStyles();
+        openModal('sendModal');
+        drawWatermarkPreview();
+        refreshIcons();
+      }
+
+      function updatePurposeChipStyles() {
+        const current = document.getElementById('watermarkText').value.trim();
+        document.querySelectorAll('.purpose-chip').forEach(btn => {
+          const active = btn.dataset.purpose === current;
+          btn.className = active
+            ? 'purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-slate-900 text-white border-slate-900 transition'
+            : 'purpose-chip px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-white text-slate-600 border-slate-200 hover:border-slate-300 transition';
+        });
+      }
+
+      document.querySelectorAll('.purpose-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('watermarkText').value = btn.dataset.purpose;
+          updatePurposeChipStyles();
+          drawWatermarkPreview();
+        });
+      });
+
+      ['toggleMask', 'toggleWatermark', 'watermarkText', 'toggleDateStamp', 'watermarkOpacity'].forEach(id => {
+        document.getElementById(id).addEventListener('input', () => {
+          document.getElementById('watermarkOptions').classList.toggle('hidden', !document.getElementById('toggleWatermark').checked);
+          updatePurposeChipStyles();
+          drawWatermarkPreview();
+        });
+      });
+
+      document.getElementById('toggleLinkPin').addEventListener('change', (e) => {
+        document.getElementById('linkPinInput').classList.toggle('hidden', !e.target.checked);
+      });
+
+      function roundRectPath(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function drawWatermarkOnCtx(ctx, W, H, fullStamp, wmOpacity) {
+        const fontSize = Math.max(16, Math.round(Math.min(W, H) * 0.042));
+        ctx.save();
+        ctx.translate(W / 2, H / 2);
+        ctx.rotate(-0.34);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = `rgba(220, 38, 38, ${wmOpacity})`;
+        ctx.font = `800 ${fontSize}px Inter, sans-serif`;
+        const diag = Math.ceil(Math.hypot(W, H));
+        const stepY = Math.max(96, Math.round(fontSize * 4.5));
+        const stepX = Math.max(320, Math.round(fontSize * 18));
+        for (let y = -diag / 2; y <= diag / 2; y += stepY) {
+          for (let x = -diag / 2; x <= diag / 2; x += stepX) {
+            const offset = ((Math.round(y / stepY) % 2) === 0) ? 0 : stepX / 2;
+            ctx.fillText(fullStamp, x + offset, y);
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawWatermarkPreview() {
+        const canvas = document.getElementById('watermarkCanvas');
+        const ctx = canvas.getContext('2d');
+        const docs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+        const maskOn = document.getElementById('toggleMask').checked;
+        const wmOn = document.getElementById('toggleWatermark').checked;
+        const wmTextRaw = document.getElementById('watermarkText').value.trim() || 'Authorized Copy Only';
+        const includeDate = document.getElementById('toggleDateStamp').checked;
+        const wmOpacity = (parseInt(document.getElementById('watermarkOpacity').value, 10) || 30) / 100;
+        const fullStamp = includeDate ? `${wmTextRaw.toUpperCase()}  •  ${TODAY_LABEL.toUpperCase()}` : wmTextRaw.toUpperCase();
+
+        // CLEAN NATIVE MODE: Single real uploaded image renders edge-to-edge at its REAL aspect ratio!
+        const singleDoc = docs.length === 1 ? docs[0] : null;
+        const singleMedia = singleDoc ? getDocMedia(singleDoc) : null;
+        if (singleMedia && singleMedia.type === 'image' && singleMedia.dataUrl) {
+          const img = loadCachedImage(singleMedia.dataUrl);
+          if (img && img.complete && img.naturalWidth > 0) {
+            const maxDim = 1600;
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+            const targetW = Math.round(img.naturalWidth * scale);
+            const targetH = Math.round(img.naturalHeight * scale);
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+              canvas.width = targetW;
+              canvas.height = targetH;
+            }
+            ctx.clearRect(0, 0, targetW, targetH);
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+
+            if (state.redactBoxes.length > 0) {
+              ctx.save();
+              ctx.fillStyle = '#0f172a';
+              state.redactBoxes.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+              ctx.restore();
+            }
+            if (wmOn) drawWatermarkOnCtx(ctx, targetW, targetH, fullStamp, wmOpacity);
+          } else {
+            canvas.width = 760;
+            canvas.height = 480;
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 0, 760, 480);
+            ctx.fillStyle = '#64748b';
+            ctx.font = '600 16px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Loading original image...', 380, 240);
+            ctx.textAlign = 'left';
+          }
+        } else if (singleMedia && singleMedia.type === 'pdf') {
+          // Clean notice for single uploaded PDF: actual PDF pages export directly untouched (only watermarked)
+          if (canvas.width !== 760 || canvas.height !== 420) {
+            canvas.width = 760;
+            canvas.height = 420;
+          }
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, 760, 420);
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(24, 24, 712, 372);
+          ctx.fillStyle = '#dc2626';
+          ctx.font = '800 15px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('ORIGINAL PDF READY', 380, 155);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '700 22px Inter, sans-serif';
+          ctx.fillText(singleMedia.fileName || singleDoc.title, 380, 195);
+          ctx.fillStyle = '#64748b';
+          ctx.font = '500 14px Inter, sans-serif';
+          ctx.fillText('Tap "Export PDF" to download every original page cleanly watermarked.', 380, 232);
+          ctx.textAlign = 'left';
+          if (wmOn) drawWatermarkOnCtx(ctx, 760, 420, fullStamp, wmOpacity);
+        } else {
+          // Sample cards or multi-doc packs keep clean compact grid layout (no noisy wrapper text)
+          if (canvas.width !== 760 || canvas.height !== 480) {
+            canvas.width = 760;
+            canvas.height = 480;
+          }
+          const W = canvas.width;
+          const H = canvas.height;
+          ctx.clearRect(0, 0, W, H);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, W, H);
+
+          const shown = docs.slice(0, 4);
+          if (shown.length === 1) {
+            drawCanvasDocCard(ctx, shown[0], 48, 60, W - 96, H - 120, maskOn, false);
+          } else {
+            const cols = 2;
+            const cardW = (W - 64) / cols;
+            const cardH = shown.length <= 2 ? 320 : 204;
+            const startY = shown.length <= 2 ? 80 : 28;
+            shown.forEach((doc, idx) => {
+              const col = idx % 2;
+              const row = Math.floor(idx / 2);
+              const x = 22 + col * (cardW + 20);
+              const y = startY + row * (cardH + 20);
+              drawCanvasDocCard(ctx, doc, x, y, cardW, cardH, maskOn, true);
+            });
+          }
+
+          if (state.redactBoxes.length > 0) {
+            ctx.save();
+            ctx.fillStyle = '#0f172a';
+            state.redactBoxes.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+            ctx.restore();
+          }
+          if (wmOn) drawWatermarkOnCtx(ctx, W, H, fullStamp, wmOpacity);
+        }
+
+        // Badge update
+        const badge = document.getElementById('previewBadge');
+        if (maskOn || wmOn) {
+          const parts = [];
+          if (maskOn) parts.push('Masked');
+          if (wmOn) parts.push('Watermarked');
+          badge.textContent = parts.join(' + ');
+          badge.className = 'text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200';
+        } else {
+          badge.textContent = 'Unprotected Original';
+          badge.className = 'text-[11px] font-semibold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200';
+        }
+      }
+
+      function loadCachedImage(src) {
+        if (!src) return null;
+        if (imageCache[src]) return imageCache[src];
+        const img = new Image();
+        img.onload = () => drawWatermarkPreview();
+        img.src = src;
+        imageCache[src] = img;
+        return img;
+      }
+
+      function drawCanvasDocCard(ctx, doc, x, y, w, h, maskOn, compact) {
+        const media = getDocMedia(doc);
+        if (media && media.type === 'image' && media.dataUrl) {
+          const img = loadCachedImage(media.dataUrl);
+          ctx.save();
+          roundRectPath(ctx, x, y, w, h, 14);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fill();
+          ctx.clip();
+          if (img && img.complete && img.naturalWidth > 0) {
+            const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+            const dw = img.naturalWidth * scale;
+            const dh = img.naturalHeight * scale;
+            ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+          } else {
+            ctx.fillStyle = '#64748b';
+            ctx.font = '600 13px Inter, sans-serif';
+            ctx.fillText('Loading image...', x + 20, y + 36);
+          }
+          ctx.restore();
+          ctx.save();
+          roundRectPath(ctx, x, y, w, h, 14);
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+        const [c1, c2] = doc.bgGradient || ['#0f172a', '#334155'];
+        const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+        grad.addColorStop(0, c1);
+        grad.addColorStop(1, c2);
+
+        ctx.save();
+        roundRectPath(ctx, x, y, w, h, 18);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.clip();
+
+        // Decorative circles
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.beginPath();
+        ctx.arc(x + w - 30, y + 25, compact ? 55 : 95, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Issuer
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.font = `600 ${compact ? 10 : 12}px Inter, sans-serif`;
+        ctx.fillText(doc.issuer.toUpperCase(), x + 22, y + (compact ? 28 : 40));
+
+        // Title
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 ${compact ? 18 : 28}px Inter, sans-serif`;
+        ctx.fillText(doc.title, x + 22, y + (compact ? 54 : 78));
+
+        // Holder
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.font = `500 ${compact ? 10 : 12}px Inter, sans-serif`;
+        ctx.fillText('HOLDER NAME', x + 22, y + h - (compact ? 64 : 92));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `600 ${compact ? 13 : 18}px Inter, sans-serif`;
+        ctx.fillText(doc.holder, x + 22, y + h - (compact ? 45 : 68));
+
+        // Number (with real masking!)
+        const shownNum = maskOn ? (doc.maskedNumber || maskString(doc.number)) : doc.number;
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.font = `500 ${compact ? 10 : 12}px Inter, sans-serif`;
+        ctx.fillText(maskOn ? 'ID NUMBER (MASKED)' : 'ID NUMBER', x + 22, y + h - (compact ? 24 : 38));
+
+        // Masked pill highlight if masked
+        if (maskOn) {
+          ctx.fillStyle = 'rgba(255,255,255,0.16)';
+          roundRectPath(ctx, x + 16, y + h - (compact ? 20 : 34), Math.min(w - 32, compact ? 180 : 280), compact ? 16 : 26, 6);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${compact ? 13 : 20}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        ctx.fillText(shownNum, x + 22, y + h - (compact ? 7 : 14));
+
+        // Verified tag
+        if (doc.verified) {
+          ctx.fillStyle = 'rgba(16,185,129,0.22)';
+          roundRectPath(ctx, x + w - 92, y + 18, 72, 24, 12);
+          ctx.fill();
+          ctx.fillStyle = '#a7f3d0';
+          ctx.font = '700 10px Inter, sans-serif';
+          ctx.fillText('VERIFIED', x + w - 80, y + 34);
+        }
+
+        ctx.restore();
+      }
+
+      // Interactive drag-to-redact on watermarkCanvas
+      const wmCanvas = document.getElementById('watermarkCanvas');
+      let dragStart = null;
+      function updateRedactControls() {
+        const count = state.redactBoxes.length;
+        document.getElementById('redactCount').textContent = count;
+        document.getElementById('undoRedactBtn').classList.toggle('hidden', count === 0);
+        document.getElementById('clearRedactBtn').classList.toggle('hidden', count === 0);
+      }
+      function getCanvasPoint(evt) {
+        const rect = wmCanvas.getBoundingClientRect();
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+        return {
+          x: (clientX - rect.left) * (wmCanvas.width / rect.width),
+          y: (clientY - rect.top) * (wmCanvas.height / rect.height)
+        };
+      }
+      function startRedact(evt) {
+        dragStart = getCanvasPoint(evt);
+        evt.preventDefault();
+      }
+      function moveRedact(evt) {
+        if (!dragStart) return;
+        const pt = getCanvasPoint(evt);
+        drawWatermarkPreview();
+        const ctx = wmCanvas.getContext('2d');
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        const x = Math.min(dragStart.x, pt.x);
+        const y = Math.min(dragStart.y, pt.y);
+        const w = Math.abs(pt.x - dragStart.x);
+        const h = Math.abs(pt.y - dragStart.y);
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+        evt.preventDefault();
+      }
+      function endRedact(evt) {
+        if (!dragStart) return;
+        const rect = wmCanvas.getBoundingClientRect();
+        const endEvt = evt.changedTouches ? evt.changedTouches[0] : evt;
+        const pt = {
+          x: (endEvt.clientX - rect.left) * (wmCanvas.width / rect.width),
+          y: (endEvt.clientY - rect.top) * (wmCanvas.height / rect.height)
+        };
+        const x = Math.min(dragStart.x, pt.x);
+        const y = Math.min(dragStart.y, pt.y);
+        const w = Math.abs(pt.x - dragStart.x);
+        const h = Math.abs(pt.y - dragStart.y);
+        dragStart = null;
+        if (w > 8 && h > 8) {
+          state.redactBoxes.push({ x, y, w, h });
+          updateRedactControls();
+        }
+        drawWatermarkPreview();
+      }
+      wmCanvas.addEventListener('mousedown', startRedact);
+      wmCanvas.addEventListener('mousemove', moveRedact);
+      window.addEventListener('mouseup', endRedact);
+      wmCanvas.addEventListener('touchstart', startRedact, { passive: false });
+      wmCanvas.addEventListener('touchmove', moveRedact, { passive: false });
+      wmCanvas.addEventListener('touchend', endRedact);
+
+      document.getElementById('undoRedactBtn').addEventListener('click', () => {
+        state.redactBoxes.pop();
+        updateRedactControls();
+        drawWatermarkPreview();
+      });
+      document.getElementById('clearRedactBtn').addEventListener('click', () => {
+        state.redactBoxes = [];
+        updateRedactControls();
+        drawWatermarkPreview();
+      });
+
+      // Build real PDF with pdf-lib (stamps watermark onto real uploaded PDFs or merges canvas copy)
+      async function buildProtectedPdfBytes() {
+        if (!window.PDFLib) throw new Error('PDF engine still loading. Try again in a moment.');
+        const { PDFDocument, rgb, degrees, StandardFonts } = window.PDFLib;
+        const docs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+        const wmOn = document.getElementById('toggleWatermark').checked;
+        const wmTextRaw = document.getElementById('watermarkText').value.trim() || 'Authorized Copy Only';
+        const includeDate = document.getElementById('toggleDateStamp').checked;
+        const wmOpacity = (parseInt(document.getElementById('watermarkOpacity').value, 10) || 30) / 100;
+        const fullStamp = includeDate ? `${wmTextRaw.toUpperCase()}  •  ${TODAY_LABEL.toUpperCase()}` : wmTextRaw.toUpperCase();
+
+        const merged = await PDFDocument.create();
+        const font = await merged.embedFont(StandardFonts.HelveticaBold);
+
+        // If single real PDF uploaded, copy its pages and watermark every page directly!
+        let addedRealPdf = false;
+        for (const doc of docs) {
+          const media = getDocMedia(doc);
+          if (media && media.type === 'pdf' && media.pdfBase64) {
+            const binary = atob(media.pdfBase64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            const srcPdf = await PDFDocument.load(bytes);
+            const pages = await merged.copyPages(srcPdf, srcPdf.getPageIndices());
+            pages.forEach(p => {
+              if (wmOn) {
+                const { width, height } = p.getSize();
+                for (let y = 100; y < height; y += 210) {
+                  p.drawText(fullStamp, {
+                    x: 40,
+                    y,
+                    size: Math.max(16, Math.min(26, width / 24)),
+                    font,
+                    color: rgb(0.86, 0.15, 0.15),
+                    opacity: wmOpacity,
+                    rotate: degrees(24)
+                  });
+                }
+              }
+              merged.addPage(p);
+            });
+            addedRealPdf = true;
+          }
+        }
+
+        // If no real PDF (or mixed pack), append the rendered protected canvas page!
+        if (!addedRealPdf || docs.some(d => { const m = getDocMedia(d); return !m || m.type !== 'pdf'; })) {
+          const pngUrl = wmCanvas.toDataURL('image/png');
+          const pngBytes = await fetch(pngUrl).then(r => r.arrayBuffer());
+          const pngImg = await merged.embedPng(pngBytes);
+          const pageW = pngImg.width;
+          const pageH = pngImg.height;
+          const page = merged.addPage([pageW, pageH]);
+          page.drawImage(pngImg, { x: 0, y: 0, width: pageW, height: pageH });
+        }
+        return merged.save();
+      }
+
+      document.getElementById('downloadPdfBtn').addEventListener('click', async () => {
+        try {
+          showToast('Generating protected PDF...', 'dark');
+          const pdfBytes = await buildProtectedPdfBytes();
+          const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const safeName = (state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          a.href = url;
+          a.download = `vaulttap-${safeName}-protected.pdf`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast('Protected PDF downloaded!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Could not export PDF', 'warning');
+        }
+      });
+
+      // Native Web Share API helper
+      async function shareProtectedFile(channelHint) {
+        const docs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+        const onlyPdf = docs.length === 1 && getDocMedia(docs[0]) && getDocMedia(docs[0]).type === 'pdf';
+        const safeName = (state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        try {
+          let file;
+          if (onlyPdf) {
+            const pdfBytes = await buildProtectedPdfBytes();
+            file = new File([pdfBytes], `${safeName}-protected.pdf`, { type: 'application/pdf' });
+          } else {
+            const blob = await new Promise(resolve => wmCanvas.toBlob(resolve, 'image/png'));
+            file = new File([blob], `${safeName}-protected.png`, { type: 'image/png' });
+          }
+          const purpose = document.getElementById('toggleWatermark').checked ? document.getElementById('watermarkText').value.trim() : 'Shared copy';
+          if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              title: state.sendContext.title,
+              text: `${state.sendContext.title} — ${purpose}`,
+              files: [file]
+            });
+            showToast('Shared via device sheet!', 'success');
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+        // Fallback: download the protected PNG cleanly
+        const link = document.createElement('a');
+        link.download = `vaulttap-${safeName}-protected.png`;
+        link.href = wmCanvas.toDataURL('image/png');
+        link.click();
+        showToast(`Protected PNG saved — attach in ${channelHint || 'your app'}`, 'success');
+      }
+
+      document.getElementById('nativeShareBtn').addEventListener('click', () => shareProtectedFile('any app'));
+
+      // Direct Send channel buttons (attempt Web Share API, otherwise save protected copy)
+      document.querySelectorAll('.send-channel-btn').forEach(btn => {
+        btn.addEventListener('click', () => shareProtectedFile(btn.dataset.channel));
+      });
+
+      // Real PNG Download from Canvas
+      document.getElementById('downloadCopyBtn').addEventListener('click', () => {
+        const canvas = document.getElementById('watermarkCanvas');
+        const link = document.createElement('a');
+        const safeName = (state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        link.download = `vaulttap-${safeName}-protected.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        showToast('Protected PNG downloaded', 'success');
+      });
+
+      // Generate Safe Link
+      document.getElementById('generateLinkBtn').addEventListener('click', () => {
+        const expiresLabel = document.getElementById('linkExpirySelect').value;
+        const usePin = document.getElementById('toggleLinkPin').checked;
+        const pinVal = usePin ? (document.getElementById('linkPinInput').value.replace(/\D/g, '').slice(0, 4) || '4821') : null;
+        const slug = Math.random().toString(36).slice(2, 6) + '-' + Math.random().toString(36).slice(2, 6);
+        const url = `https://vaulttap.app/s/${slug}`;
+
+        const newLink = {
+          id: 'lnk-' + Date.now(),
+          url,
+          targetLabel: state.sendContext.title,
+          docIds: [...state.sendContext.docIds],
+          purpose: document.getElementById('toggleWatermark').checked ? (document.getElementById('watermarkText').value.trim() || 'Protected') : 'No watermark',
+          masked: document.getElementById('toggleMask').checked,
+          watermark: document.getElementById('toggleWatermark').checked,
+          expiresLabel,
+          pin: pinVal,
+          views: 0,
+          revoked: false,
+          createdAt: 'Just now'
+        };
+        state.links.unshift(newLink);
+        saveState();
+        copyText(url, 'Safe Link');
+        closeModal('sendModal');
+        switchTab('links');
+      });
+
+      // Add / Scan Document Modal
+      document.getElementById('openAddModalBtn').addEventListener('click', () => {
+        pendingUpload.dataUrl = null;
+        pendingUpload.fileType = null;
+        pendingUpload.fileName = null;
+        pendingUpload.pdfBase64 = null;
+        pendingUpload.sizeLabel = '0.4 MB';
+        document.getElementById('uploadFileStatus').textContent = 'Supports JPG, PNG, WebP, or PDF (processed locally in browser).';
+        openModal('addModal');
+      });
+
+      document.getElementById('triggerFileUploadBtn').addEventListener('click', () => {
+        document.getElementById('newDocFileInput').click();
+      });
+
+      document.getElementById('newDocFileInput').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const sizeMb = Math.max(0.1, file.size / (1024 * 1024)).toFixed(1) + ' MB';
+        const statusEl = document.getElementById('uploadFileStatus');
+        const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+        if (!document.getElementById('newDocTitle').value.trim()) {
+          document.getElementById('newDocTitle').value = baseName;
+        }
+        if (!document.getElementById('newDocNumber').value.trim()) {
+          document.getElementById('newDocNumber').value = 'LOCAL-' + Math.floor(1000 + Math.random() * 9000);
+        }
+        const reader = new FileReader();
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          reader.onload = () => {
+            const b64 = String(reader.result).split(',')[1] || '';
+            pendingUpload.fileType = 'pdf';
+            pendingUpload.pdfBase64 = b64;
+            pendingUpload.dataUrl = null;
+            pendingUpload.fileName = file.name;
+            pendingUpload.sizeLabel = sizeMb;
+            statusEl.innerHTML = `<span class="text-emerald-700 font-semibold">Ready PDF:</span> ${escapeHtml(file.name)} (${sizeMb})`;
+            showToast('PDF loaded — watermarks will stamp every page!', 'success');
+          };
+          reader.readAsDataURL(file);
+        } else if (file.type.startsWith('image/')) {
+          reader.onload = () => {
+            pendingUpload.fileType = 'image';
+            pendingUpload.dataUrl = reader.result;
+            pendingUpload.pdfBase64 = null;
+            pendingUpload.fileName = file.name;
+            pendingUpload.sizeLabel = sizeMb;
+            statusEl.innerHTML = `<span class="text-emerald-700 font-semibold">Ready Image:</span> ${escapeHtml(file.name)} (${sizeMb})`;
+            showToast('Image loaded — ready to mask & watermark!', 'success');
+          };
+          reader.readAsDataURL(file);
+        } else {
+          showToast('Please select an image (JPG/PNG) or PDF file', 'warning');
+        }
+      });
+
+      document.getElementById('simulateScanBtn').addEventListener('click', () => {
+        const samples = [
+          { title: 'Health Insurance Card', category: 'Identity', number: 'HLTH-9048-2219', issuer: 'Star Health (Sample)', expiry: '2027-01-18' },
+          { title: 'B.Tech Degree Cert', category: 'Career', number: 'MU-2017-88412', issuer: 'Mumbai University (Sample)', expiry: '' },
+          { title: 'US Tourist Visa (B1/B2)', category: 'Travel', number: 'V-77410293', issuer: 'US Consulate (Sample)', expiry: '2032-06-30' }
+        ];
+        const pick = samples[Math.floor(Math.random() * samples.length)];
+        document.getElementById('newDocTitle').value = pick.title;
+        document.getElementById('newDocCategory').value = pick.category;
+        document.getElementById('newDocNumber').value = pick.number;
+        document.getElementById('newDocIssuer').value = pick.issuer;
+        document.getElementById('newDocExpiry').value = pick.expiry;
+        showToast('OCR extracted document fields', 'success');
+      });
+
+      document.getElementById('addDocForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('newDocTitle').value.trim();
+        const category = document.getElementById('newDocCategory').value;
+        const number = document.getElementById('newDocNumber').value.trim();
+        const issuer = document.getElementById('newDocIssuer').value.trim() || 'Personal Vault';
+        const holder = document.getElementById('newDocHolder').value.trim() || 'Aarav Mehta';
+        const expiry = document.getElementById('newDocExpiry').value || null;
+
+        const palettes = {
+          Identity: ['#0f295c', '#1d4ed8'],
+          Travel: ['#172554', '#4338ca'],
+          Vehicle: ['#1e293b', '#475569'],
+          Career: ['#134e4a', '#0f766e']
+        };
+
+        const newDoc = {
+          id: 'doc-' + Date.now(),
+          title,
+          category,
+          issuer,
+          holder,
+          number,
+          maskedNumber: maskString(number),
+          bgGradient: palettes[category] || ['#0f172a', '#334155'],
+          expiry,
+          verified: false,
+          size: pendingUpload.sizeLabel || '0.4 MB',
+          mediaType: pendingUpload.fileType || null,
+          reminder: Boolean(expiry),
+          fields: [
+            { label: 'Document No.', value: number, sensitive: true },
+            { label: 'Holder', value: holder },
+            { label: 'Expiry', value: expiry ? formatDate(expiry) : 'Lifetime' }
+          ]
+        };
+        if (pendingUpload.fileType) {
+          const payload = {
+            type: pendingUpload.fileType,
+            dataUrl: pendingUpload.dataUrl,
+            pdfBase64: pendingUpload.pdfBase64,
+            fileName: pendingUpload.fileName
+          };
+          runtimeFiles[newDoc.id] = payload;
+          idbPutFile(newDoc.id, payload);
+        }
+        state.docs.unshift(newDoc);
+        saveState();
+        e.target.reset();
+        document.getElementById('newDocHolder').value = state.account ? state.account.name : '';
+        closeModal('addModal');
+        switchTab('docs');
+        showToast(`${title} saved to vault`, 'success');
+      });
+
+      // Create Pack Modal
+      document.getElementById('openCreatePackBtn').addEventListener('click', () => {
+        const wrap = document.getElementById('packDocCheckboxes');
+        wrap.innerHTML = state.docs.map(d => `
+          <label class="flex items-center gap-2.5 p-2 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" value="${d.id}" class="pack-doc-cb w-4 h-4 rounded accent-slate-900" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(d.title)}</p>
+              <p class="text-[10px] text-slate-500 truncate">${escapeHtml(d.category)} &bull; ${escapeHtml(d.size)}</p>
+            </div>
+          </label>
+        `).join('');
+        openModal('createPackModal');
+      });
+
+      document.getElementById('createPackForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('newPackName').value.trim();
+        const description = document.getElementById('newPackDesc').value.trim() || 'Custom reusable document bundle';
+        const checked = Array.from(document.querySelectorAll('.pack-doc-cb:checked')).map(cb => cb.value);
+        if (checked.length === 0) {
+          showToast('Pick at least one document for the pack', 'warning');
+          return;
+        }
+        state.packs.unshift({
+          id: 'pack-' + Date.now(),
+          name,
+          description,
+          docIds: checked,
+          color: 'from-indigo-600 to-violet-700',
+          icon: 'folder-check'
+        });
+        saveState();
+        e.target.reset();
+        closeModal('createPackModal');
+        renderPacksTab();
+        showToast(`${name} created (${checked.length} docs)`, 'success');
+      });
+
+      // Render All
+      function renderAll() {
+        renderBadges();
+        renderDocsTab();
+        renderPacksTab();
+        renderExpiryTab();
+        renderLinksTab();
+      }
+
+      // Initialize: restore persisted uploaded files, then show Auth Gate
+      switchTab('docs');
+      showAuthScreen();
+      idbLoadAllFiles().then(() => {
+        if (state.unlocked) renderAll();
+      });
+    })();
+  </script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
