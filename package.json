@@ -1,0 +1,17 @@
+{
+  "name": "vaulttap-app",
+  "version": "1.0.0",
+  "description": "VaultTap Android App powered by Capacitor",
+  "private": true,
+  "scripts": {
+    "prepare:www": "node -e \"const fs=require('fs'); fs.mkdirSync('www',{recursive:true}); ['index.html','manifest.json','sw.js','icon.svg'].forEach(f=>{ if(fs.existsSync(f)) fs.copyFileSync(f,'www/'+f); });\"",
+    "build:sync": "npm run prepare:www && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

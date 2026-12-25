@@ -1,0 +1,9 @@
+{
+  "appId": "com.vaulttap.app",
+  "appName": "VaultTap",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
