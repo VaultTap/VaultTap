@@ -4,6 +4,7 @@
   "webDir": "www",
   "bundledWebRuntime": false,
   "server": {
+    "url": "https://vaulttap.vercel.app/",
     "androidScheme": "https"
   }
 }
