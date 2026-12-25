@@ -40,13 +40,36 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
-          
-      - name: Generate Android App Icon
+            - name: Generate Android App Icon
         run: |
-          mkdir -p assets
-          cp icon.png assets/icon-only.png
-          cp icon.png assets/icon-foreground.png
-          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#0f172a'
+          ICON=$(ls icon.png Icon.png ICON.PNG 2>/dev/null | head -n1)
+          if [ -z "$ICON" ]; then echo "Missing icon.png in repo root!"; exit 1; fi
+          python3 -m pip install -q pillow
+          python3 - "$ICON" << 'EOF'
+          import os, sys
+          from PIL import Image, ImageDraw
+          img = Image.open(sys.argv[1]).convert("RGBA")
+          sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
+          fg_sizes = {"mipmap-mdpi": 108, "mipmap-hdpi": 162, "mipmap-xhdpi": 216, "mipmap-xxhdpi": 324, "mipmap-xxxhdpi": 432}
+          res = "android/app/src/main/res"
+          for folder, sz in sizes.items():
+              d = os.path.join(res, folder); os.makedirs(d, exist_ok=True)
+              sq = img.resize((sz, sz), Image.LANCZOS)
+              sq.save(os.path.join(d, "ic_launcher.png"))
+              mask = Image.new("L", (sz, sz), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+              rnd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+              rnd.paste(sq, (0, 0), mask)
+              rnd.save(os.path.join(d, "ic_launcher_round.png"))
+          for folder, sz in fg_sizes.items():
+              d = os.path.join(res, folder); os.makedirs(d, exist_ok=True)
+              canvas = Image.new("RGBA", (sz, sz), "#0f172a")
+              inner = int(sz * 0.72)
+              art = img.resize((inner, inner), Image.LANCZOS)
+              canvas.paste(art, ((sz - inner) // 2, (sz - inner) // 2), art)
+              canvas.save(os.path.join(d, "ic_launcher_foreground.png"))
+          print("Icons generated successfully!")
+          EOF
 
       - name: Build Debug APK
         working-directory: android
