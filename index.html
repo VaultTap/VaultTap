@@ -1283,14 +1283,46 @@
         if (window.lucide) lucide.createIcons();
       }
 
-      function openModal(id) {
-        document.getElementById(id).classList.remove('hidden');
-        document.body.style.overflow = 'hidden';
+      const vtModalStack = [];
+      let vtIgnoreNextPop = 0;
+
+      function vtSafeBackPop() {
+        try {
+          vtIgnoreNextPop++;
+          history.back();
+        } catch (_) {
+          vtIgnoreNextPop = Math.max(0, vtIgnoreNextPop - 1);
+        }
       }
 
-      function closeModal(id) {
-        document.getElementById(id).classList.add('hidden');
+      function openModal(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const wasHidden = el.classList.contains('hidden');
+        el.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        if (wasHidden) {
+          vtModalStack.push({ id, pushed: true });
+          try {
+            history.pushState({ vtModal: id }, '');
+          } catch (_) {
+            vtModalStack[vtModalStack.length - 1].pushed = false;
+          }
+        }
+      }
+
+      function closeModal(id, fromPop = false) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.add('hidden');
         if (id === 'createPackModal') state.editingPackId = null;
+        for (let i = vtModalStack.length - 1; i >= 0; i--) {
+          if (vtModalStack[i].id === id) {
+            const entry = vtModalStack.splice(i, 1)[0];
+            if (!fromPop && entry.pushed) vtSafeBackPop();
+            break;
+          }
+        }
         const anyOpen = Array.from(document.querySelectorAll('[id$="Modal"], #authScreen, #publicViewerScreen, #docViewerScreen')).some(el => !el.classList.contains('hidden'));
         if (!anyOpen) document.body.style.overflow = '';
       }
@@ -2949,8 +2981,9 @@
       }
 
       document.getElementById('dvCloseBtn').addEventListener('click', () => {
-        if (dvHistoryPushed) history.back();
-        else closeDocViewer();
+        const pushed = dvHistoryPushed;
+        closeDocViewer();
+        if (pushed) vtSafeBackPop();
       });
 
       document.getElementById('dvSendBtn').addEventListener('click', () => {
@@ -3071,26 +3104,85 @@
       }
 
       document.getElementById('pvCloseBtn').addEventListener('click', () => {
-        if (pvInApp && pvHistoryPushed) {
-          history.back();
-        } else if (pvInApp) {
+        if (pvInApp) {
+          const pushed = pvHistoryPushed;
           closePublicSafeLink();
+          if (pushed) vtSafeBackPop();
         } else {
           location.replace(location.origin + location.pathname);
         }
       });
 
-      window.addEventListener('popstate', () => {
+      function handleVaultTapBack(fromPop = false) {
+        // 1. Close full-screen document viewer
         const dvScreen = document.getElementById('docViewerScreen');
         if (dvScreen && !dvScreen.classList.contains('hidden')) {
+          const pushed = dvHistoryPushed;
           closeDocViewer();
+          if (!fromPop && pushed) vtSafeBackPop();
+          return true;
+        }
+        // 2. Close in-app safe link viewer
+        const pvScreen = document.getElementById('publicViewerScreen');
+        if (pvInApp && pvScreen && !pvScreen.classList.contains('hidden')) {
+          const pushed = pvHistoryPushed;
+          closePublicSafeLink();
+          if (!fromPop && pushed) vtSafeBackPop();
+          return true;
+        }
+        // 3. Close top-most open modal (LIFO stack)
+        while (vtModalStack.length > 0) {
+          const top = vtModalStack[vtModalStack.length - 1];
+          const topEl = document.getElementById(top.id);
+          if (topEl && !topEl.classList.contains('hidden')) {
+            closeModal(top.id, fromPop);
+            return true;
+          }
+          vtModalStack.pop();
+        }
+        // Fallback: check any visible modal not tracked in stack
+        const fallbackModal = ['linkViewerModal', 'sendModal', 'createPackModal', 'detailModal', 'addModal', 'accountModal']
+          .find(id => {
+            const el = document.getElementById(id);
+            return el && !el.classList.contains('hidden');
+          });
+        if (fallbackModal) {
+          closeModal(fallbackModal, fromPop);
+          return true;
+        }
+        // 4. Return to home tab (docs) from secondary tabs
+        if (typeof state !== 'undefined' && state.activeTab && state.activeTab !== 'docs') {
+          switchTab('docs');
+          return true;
+        }
+        return false;
+      }
+
+      window.addEventListener('popstate', () => {
+        if (vtIgnoreNextPop > 0) {
+          vtIgnoreNextPop--;
           return;
         }
-        const screen = document.getElementById('publicViewerScreen');
-        if (pvInApp && screen && !screen.classList.contains('hidden')) {
-          closePublicSafeLink();
-        }
+        handleVaultTapBack(true);
       });
+
+      // Capacitor Android APK native hardware/edge-swipe Back button support
+      (function registerCapacitorBack() {
+        const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+        if (!capApp || typeof capApp.addListener !== 'function') return;
+        try {
+          capApp.addListener('backButton', ({ canGoBack }) => {
+            const handled = handleVaultTapBack(false);
+            if (!handled) {
+              if (canGoBack) {
+                window.history.back();
+              } else if (typeof capApp.exitApp === 'function') {
+                capApp.exitApp();
+              }
+            }
+          });
+        } catch (_) {}
+      })();
 
       async function openPublicSafeLink(token, pin = '', inApp = false) {
         const screen = document.getElementById('publicViewerScreen');
