@@ -40,7 +40,8 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
-            - name: Generate Android App Icon
+
+      - name: Generate Android App Icon
         run: |
           ICON=$(ls icon.png Icon.png ICON.PNG 2>/dev/null | head -n1)
           if [ -z "$ICON" ]; then echo "Missing icon.png in repo root!"; exit 1; fi
@@ -68,7 +69,7 @@ jobs:
               art = img.resize((inner, inner), Image.LANCZOS)
               canvas.paste(art, ((sz - inner) // 2, (sz - inner) // 2), art)
               canvas.save(os.path.join(d, "ic_launcher_foreground.png"))
-          print("Icons generated successfully!")
+          print("Icons generated!")
           EOF
 
       - name: Build Debug APK
