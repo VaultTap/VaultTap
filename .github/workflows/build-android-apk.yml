@@ -111,6 +111,27 @@ jobs:
                   print("Patched", ma, "for true edge-to-edge")
           EOF
 
+
+      - name: Register Google OAuth Deep Link in AndroidManifest.xml
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              xml = manifest_path.read_text(encoding="utf-8")
+              if 'android:scheme="com.vaulttap.app"' not in xml:
+                  intent = """
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="com.vaulttap.app" android:host="auth-callback" />
+                      </intent-filter>"""
+                  xml = xml.replace("</activity>", intent + "\n        </activity>", 1)
+                  manifest_path.write_text(xml, encoding="utf-8")
+                  print("Added com.vaulttap.app://auth-callback deep link to AndroidManifest.xml")
+          EOF
+
       - name: Generate Android App Icon
         run: |
           ICON=$(ls icon.png Icon.png ICON.PNG 2>/dev/null | head -n1)
@@ -162,4 +183,4 @@ jobs:
           tag_name: latest
           name: VaultTap Latest Android APK
           files: VaultTap.apk
-          make_latest: truew
+          make_latest: true
