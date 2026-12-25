@@ -596,6 +596,9 @@
   <div id="publicViewerScreen" class="hidden fixed inset-0 z-[80] bg-slate-950 text-white flex flex-col overflow-hidden">
     <div class="px-4 sm:px-6 h-14 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-slate-950/95">
       <div class="flex items-center gap-2 min-w-0">
+        <button id="pvCloseBtn" type="button" aria-label="Back to app" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition">
+          <i data-lucide="arrow-left" class="w-4 h-4 text-white"></i>
+        </button>
         <div class="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
           <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
         </div>
@@ -1294,13 +1297,14 @@
                 <p class="text-[11px] text-slate-500">Purpose: ${escapeHtml(l.purpose || 'Protected')} • Views: ${l.views || 0}</p>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="px-3 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center">Open</a>
+                <button type="button" data-open-link="${escapeHtml(l.token)}" class="px-3 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center">Open</button>
                 <button data-copy-link="${escapeHtml(url)}" class="px-3 h-9 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">Copy</button>
                 ${!l.revoked ? `<button data-revoke-link="${l.id}" class="px-3 h-9 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">Revoke</button>` : `<button data-del-link="${l.id}" class="px-3 h-9 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Remove</button>`}
               </div>
             </div>
           `;
         }).join('');
+        list.querySelectorAll('[data-open-link]').forEach(btn => btn.addEventListener('click', () => openPublicSafeLink(btn.dataset.openLink, '', true)));
         list.querySelectorAll('[data-copy-link]').forEach(btn => btn.addEventListener('click', () => copyText(btn.dataset.copyLink, 'Safe Link')));
         list.querySelectorAll('[data-revoke-link]').forEach(btn => btn.addEventListener('click', async () => {
           await sb.from('safe_links').update({ revoked: true }).eq('id', btn.dataset.revokeLink);
@@ -1792,13 +1796,53 @@
       }
 
       // Public Safe Link Viewer (?s=<token>)
-      async function openPublicSafeLink(token, pin = '') {
+      let pvInApp = false;
+      let pvHistoryPushed = false;
+
+      function closePublicSafeLink() {
+        const screen = document.getElementById('publicViewerScreen');
+        screen.classList.add('hidden');
+        document.body.style.overflow = '';
+        pvInApp = false;
+        pvHistoryPushed = false;
+        if (state.user) syncFromCloud();
+      }
+
+      document.getElementById('pvCloseBtn').addEventListener('click', () => {
+        if (pvInApp && pvHistoryPushed) {
+          history.back();
+        } else if (pvInApp) {
+          closePublicSafeLink();
+        } else {
+          location.replace(location.origin + location.pathname);
+        }
+      });
+
+      window.addEventListener('popstate', () => {
+        const screen = document.getElementById('publicViewerScreen');
+        if (pvInApp && screen && !screen.classList.contains('hidden')) {
+          closePublicSafeLink();
+        }
+      });
+
+      async function openPublicSafeLink(token, pin = '', inApp = false) {
         const screen = document.getElementById('publicViewerScreen');
         const body = document.getElementById('pvBody');
         const titleEl = document.getElementById('pvHeaderTitle');
-        document.getElementById('authScreen').classList.add('hidden');
+        const wasHidden = screen.classList.contains('hidden');
+        pvInApp = inApp;
+        if (inApp && wasHidden && !pvHistoryPushed) {
+          try {
+            history.pushState({ vtViewer: true }, '');
+            pvHistoryPushed = true;
+          } catch (_) {}
+        }
+        if (!inApp) {
+          document.getElementById('authScreen').classList.add('hidden');
+        }
         screen.classList.remove('hidden');
         document.body.style.overflow = 'hidden';
+        body.className = 'flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-center';
         body.innerHTML = `<div class="text-sm text-slate-400">Verifying safe link...</div>`;
         refreshIcons();
 
@@ -1824,7 +1868,7 @@
             refreshIcons();
             document.getElementById('pvPinForm').addEventListener('submit', (ev) => {
               ev.preventDefault();
-              openPublicSafeLink(token, document.getElementById('pvPinInput').value.trim());
+              openPublicSafeLink(token, document.getElementById('pvPinInput').value.trim(), pvInApp);
             });
             return;
           }
