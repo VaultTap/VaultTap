@@ -50,16 +50,30 @@
       to { opacity: 1; transform: translateY(0); }
     }
     .chip-copy:active { transform: scale(0.96); }
-    @keyframes tabSlideLeft {
-      from { opacity: 0.45; transform: translateX(28px); }
-      to { opacity: 1; transform: translateX(0); }
+    #tabViewport {
+      overflow-x: hidden;
+      overflow-y: visible;
+      width: 100%;
     }
-    @keyframes tabSlideRight {
-      from { opacity: 0.45; transform: translateX(-28px); }
-      to { opacity: 1; transform: translateX(0); }
+    #tabTrack {
+      display: flex;
+      align-items: flex-start;
+      width: 400%;
+      will-change: transform;
+      transform: translate3d(0%, 0, 0);
+      touch-action: pan-y;
     }
-    .tab-enter-left { animation: tabSlideLeft 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
-    .tab-enter-right { animation: tabSlideRight 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+    .tab-pane {
+      width: 25%;
+      min-width: 0;
+      flex-shrink: 0;
+      padding: 0 2px;
+    }
+    .tab-pane-collapsed {
+      height: 0 !important;
+      overflow: hidden !important;
+      pointer-events: none;
+    }
     canvas#watermarkCanvas {
       width: 100%;
       height: auto;
@@ -151,8 +165,10 @@
 
   <!-- Main Content -->
   <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7">
+    <div id="tabViewport">
+      <div id="tabTrack">
     <!-- DOCUMENTS TAB -->
-    <section id="tab-docs" class="space-y-5">
+    <section id="tab-docs" class="tab-pane space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Your Document Wallet</h1>
@@ -183,7 +199,7 @@
     </section>
 
     <!-- PACKS TAB -->
-    <section id="tab-packs" class="hidden space-y-5">
+    <section id="tab-packs" class="tab-pane tab-pane-collapsed space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">One-Tap Document Packs</h1>
@@ -198,7 +214,7 @@
     </section>
 
     <!-- EXPIRY RADAR TAB -->
-    <section id="tab-expiry" class="hidden space-y-5">
+    <section id="tab-expiry" class="tab-pane tab-pane-collapsed space-y-5">
       <div>
         <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Smart Expiry Radar</h1>
         <p class="text-sm text-slate-500 mt-0.5">Track validity dates across your cloud documents and toggle renewal alerts.</p>
@@ -208,7 +224,7 @@
     </section>
 
     <!-- SAFE LINKS TAB -->
-    <section id="tab-links" class="hidden space-y-5">
+    <section id="tab-links" class="tab-pane tab-pane-collapsed space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Safe Links</h1>
@@ -221,6 +237,8 @@
       </div>
       <div id="linksList" class="space-y-3"></div>
     </section>
+      </div>
+    </div>
   </main>
 
   <!-- Safe Send Studio Modal -->
@@ -960,21 +978,13 @@
         }
       }
 
-      // Navigation + Touch Swipe between all 4 tabs
+      // Navigation + Realtime 1:1 Finger-Tracking Swipe Carousel
       const TAB_ORDER = ['docs', 'packs', 'expiry', 'links'];
-      function switchTab(tab, swipeDir = null) {
-        if (!TAB_ORDER.includes(tab)) return;
-        state.activeTab = tab;
-        TAB_ORDER.forEach(t => {
-          const el = document.getElementById('tab-' + t);
-          el.classList.remove('tab-enter-left', 'tab-enter-right');
-          const active = t === tab;
-          el.classList.toggle('hidden', !active);
-          if (active && swipeDir) {
-            void el.offsetWidth;
-            el.classList.add(swipeDir === 'left' ? 'tab-enter-left' : 'tab-enter-right');
-          }
-        });
+      const tabTrack = document.getElementById('tabTrack');
+      const tabViewport = document.getElementById('tabViewport');
+      let tabSettleTimer = null;
+
+      function updateNavButtonStyles(tab) {
         document.querySelectorAll('.nav-tab').forEach(btn => {
           const active = btn.dataset.tab === tab;
           if (btn.closest('#desktopNav')) {
@@ -987,16 +997,68 @@
               : 'nav-tab py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 relative transition text-slate-500';
           }
         });
-        renderAll();
       }
-      document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
-      document.getElementById('goToExpiryBtn').addEventListener('click', () => switchTab('expiry'));
 
-      // Swipe left/right on main area to switch between Docs, Packs, Expiry, and Safe Links
+      function collapseInactiveTabs(activeTab) {
+        TAB_ORDER.forEach(t => {
+          const el = document.getElementById('tab-' + t);
+          if (el) el.classList.toggle('tab-pane-collapsed', t !== activeTab);
+        });
+      }
+
+      function setTrackPosition(idx, offsetPx = 0, animate = false) {
+        if (!tabTrack) return;
+        tabTrack.style.transition = animate ? 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+        tabTrack.style.transform = offsetPx === 0
+          ? `translate3d(${-idx * 25}%, 0, 0)`
+          : `translate3d(calc(${-idx * 25}% + ${offsetPx}px), 0, 0)`;
+      }
+
+      function switchTab(tab, opts = {}) {
+        if (!TAB_ORDER.includes(tab)) return;
+        const prevTab = state.activeTab;
+        const targetIdx = TAB_ORDER.indexOf(tab);
+        const animate = opts.animate !== false && prevTab !== tab && !opts.instant;
+        state.activeTab = tab;
+        updateNavButtonStyles(tab);
+        clearTimeout(tabSettleTimer);
+
+        if (animate) {
+          // Keep outgoing & incoming tabs visible while gliding smoothly
+          TAB_ORDER.forEach(t => {
+            const el = document.getElementById('tab-' + t);
+            if (el) el.classList.toggle('tab-pane-collapsed', t !== prevTab && t !== tab);
+          });
+          if (!opts.fromDrag) renderAll();
+          setTrackPosition(targetIdx, 0, true);
+          tabSettleTimer = setTimeout(() => {
+            collapseInactiveTabs(tab);
+            if (opts.fromDrag) renderAll();
+          }, 300);
+        } else {
+          collapseInactiveTabs(tab);
+          setTrackPosition(targetIdx, 0, false);
+          renderAll();
+        }
+      }
+
+      document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => {
+        switchTab(btn.dataset.tab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }));
+      document.getElementById('goToExpiryBtn').addEventListener('click', () => {
+        switchTab('expiry');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      // Realtime touch drag tracking across all 4 tabs with velocity snap & edge rubber-banding
       (function initTabSwipe() {
         const mainEl = document.querySelector('main');
-        if (!mainEl) return;
-        let startX = 0, startY = 0, startTime = 0, tracking = false;
+        if (!mainEl || !tabTrack || !tabViewport) return;
+        let startX = 0, startY = 0, startTime = 0;
+        let lastDx = 0, activeIdx = 0;
+        let axisLock = null; // null | 'x' | 'y'
+        let tracking = false;
 
         function hasOverlayOpen() {
           return Array.from(document.querySelectorAll('[id$="Modal"], #authScreen, #publicViewerScreen, #docViewerScreen'))
@@ -1010,31 +1072,83 @@
             tracking = false;
             return;
           }
+          clearTimeout(tabSettleTimer);
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           startTime = Date.now();
+          lastDx = 0;
+          axisLock = null;
+          activeIdx = TAB_ORDER.indexOf(state.activeTab);
           tracking = true;
         }, { passive: true });
 
-        mainEl.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+        mainEl.addEventListener('touchmove', (e) => {
+          if (!tracking || e.touches.length !== 1 || hasOverlayOpen()) return;
+          const dx = e.touches[0].clientX - startX;
+          const dy = e.touches[0].clientY - startY;
 
-        mainEl.addEventListener('touchend', (e) => {
-          if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
-          tracking = false;
-          if (hasOverlayOpen()) return;
-          const dx = e.changedTouches[0].clientX - startX;
-          const dy = e.changedTouches[0].clientY - startY;
-          const dt = Date.now() - startTime;
-          if (dt > 700 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
-          const idx = TAB_ORDER.indexOf(state.activeTab);
-          if (dx < 0 && idx < TAB_ORDER.length - 1) {
-            switchTab(TAB_ORDER[idx + 1], 'left');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          } else if (dx > 0 && idx > 0) {
-            switchTab(TAB_ORDER[idx - 1], 'right');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (!axisLock) {
+            if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+            if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+              axisLock = 'x';
+              // Reveal neighbor panes so real content slides in smoothly
+              TAB_ORDER.forEach((t, i) => {
+                const el = document.getElementById('tab-' + t);
+                if (el) el.classList.toggle('tab-pane-collapsed', Math.abs(i - activeIdx) > 1);
+              });
+            } else {
+              axisLock = 'y';
+              tracking = false;
+              return;
+            }
           }
-        }, { passive: true });
+
+          if (axisLock === 'x') {
+            if (e.cancelable) e.preventDefault();
+            let offset = dx;
+            const atStartEdge = activeIdx === 0 && dx > 0;
+            const atEndEdge = activeIdx === TAB_ORDER.length - 1 && dx < 0;
+            if (atStartEdge || atEndEdge) {
+              // Subtle rubber-band resistance at first/last tab
+              offset = dx * 0.28;
+            }
+            lastDx = dx;
+            setTrackPosition(activeIdx, offset, false);
+          }
+        }, { passive: false });
+
+        function endDrag() {
+          if (!tracking) return;
+          tracking = false;
+          if (axisLock !== 'x') { axisLock = null; return; }
+          axisLock = null;
+
+          const width = tabViewport.clientWidth || window.innerWidth || 360;
+          const dt = Math.max(Date.now() - startTime, 1);
+          const velocity = lastDx / dt; // px/ms
+          const threshold = width * 0.22;
+          let targetIdx = activeIdx;
+
+          if ((lastDx < -threshold || (velocity < -0.35 && lastDx < -28)) && activeIdx < TAB_ORDER.length - 1) {
+            targetIdx = activeIdx + 1;
+          } else if ((lastDx > threshold || (velocity > 0.35 && lastDx > 28)) && activeIdx > 0) {
+            targetIdx = activeIdx - 1;
+          }
+
+          const targetTab = TAB_ORDER[targetIdx];
+          if (targetIdx !== activeIdx) {
+            switchTab(targetTab, { fromDrag: true, animate: true });
+            if (window.scrollY > 40) window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            // Smooth spring bounce back to current tab
+            setTrackPosition(activeIdx, 0, true);
+            clearTimeout(tabSettleTimer);
+            tabSettleTimer = setTimeout(() => collapseInactiveTabs(state.activeTab), 300);
+          }
+        }
+
+        mainEl.addEventListener('touchend', endDrag, { passive: true });
+        mainEl.addEventListener('touchcancel', endDrag, { passive: true });
       })();
 
       function renderBadges() {
@@ -2280,7 +2394,7 @@
           await openPublicSafeLink(safeToken);
           return;
         }
-        switchTab('docs');
+        switchTab('docs', { instant: true });
         if (!sb) return showAuthScreen();
         const { data } = await sb.auth.getSession();
         if (data && data.session && data.session.user) {
