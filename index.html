@@ -968,9 +968,26 @@
             <div id="accountMetaBadges" class="flex flex-wrap gap-1.5 mt-1.5"></div>
           </div>
         </div>
-        <div class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-3 py-2.5 text-[11px] text-emerald-800 flex items-center gap-2">
-          <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
-          <span>Private cloud backup is active and encrypted.</span>
+        <div class="rounded-2xl bg-emerald-50 border border-emerald-200/80 p-3.5 space-y-2.5">
+          <div class="flex items-start gap-2.5 text-[11px] text-emerald-900">
+            <i data-lucide="hard-drive" class="w-4 h-4 shrink-0 mt-0.5 text-emerald-600"></i>
+            <div class="min-w-0 flex-1">
+              <p class="font-bold">On-Device Storage Active</p>
+              <p id="localStorageStatsText" class="text-emerald-700 mt-0.5">Checking phone storage…</p>
+              <p class="text-[10px] text-emerald-700/80 mt-0.5">New docs stay on your phone. Cloud upload only runs if you create a Safe Link.</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="exportBackupBtn" class="h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Export Backup</span>
+            </button>
+            <button type="button" id="restoreBackupBtn" class="h-9 rounded-xl bg-white border border-emerald-300 hover:bg-emerald-100/60 text-emerald-900 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Restore Backup</span>
+            </button>
+          </div>
+          <input type="file" id="restoreBackupInput" accept=".json,.vaulttap" class="hidden" />
         </div>
         <button type="button" id="goToEditProfileBtn" class="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition">
           <i data-lucide="user-pen" class="w-4 h-4"></i>
@@ -1152,6 +1169,202 @@
       const SUPABASE_URL = 'https://izzgxtqglbdyecghenda.supabase.co';
       const SUPABASE_KEY = 'sb_publishable__HwIWNSAuMc7FzcXd09-YA_psCoU9zf';
       const BUCKET = 'Vault-docs';
+      const LOCAL_PREFIX = 'local::';
+      const VT_IDB_NAME = 'vaulttap_local_vault';
+      const VT_IDB_STORE = 'files';
+
+      function isLocalPath(p) {
+        return typeof p === 'string' && p.startsWith(LOCAL_PREFIX);
+      }
+
+      function vtLocalKeyToFileName(key) {
+        return 'vt_' + key.slice(LOCAL_PREFIX.length).replace(/[^a-zA-Z0-9._-]/g, '_');
+      }
+
+      function vtOpenIDB() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+          const req = indexedDB.open(VT_IDB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(VT_IDB_STORE)) db.createObjectStore(VT_IDB_STORE);
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error('IndexedDB error'));
+        });
+      }
+
+      async function vtBlobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => {
+            const res = String(r.result || '');
+            resolve(res.includes(',') ? res.split(',')[1] : res);
+          };
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(blob);
+        });
+      }
+
+      function vtBase64ToBlob(b64, type = 'application/octet-stream') {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type });
+      }
+
+      function vtCapFS() {
+        const cap = window.Capacitor;
+        if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.Filesystem) {
+          return cap.Plugins.Filesystem;
+        }
+        return null;
+      }
+
+      async function saveLocalFile(localKey, blob, mimeType) {
+        const type = mimeType || blob.type || 'application/octet-stream';
+        // Primary on Android APK: private app Directory.Data via Capacitor Filesystem
+        const fs = vtCapFS();
+        if (fs) {
+          try {
+            const data = await vtBlobToBase64(blob);
+            await fs.writeFile({
+              path: 'vault_docs/' + vtLocalKeyToFileName(localKey),
+              data,
+              directory: 'DATA',
+              recursive: true
+            });
+          } catch (_) {}
+        }
+        // Always save to IndexedDB for fast instant blob previews on both PWA & APK
+        const db = await vtOpenIDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(VT_IDB_STORE, 'readwrite');
+          tx.objectStore(VT_IDB_STORE).put({ blob, type, size: blob.size, savedAt: Date.now() }, localKey);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      async function getLocalFileBlob(localKey) {
+        // Fast path: IndexedDB
+        try {
+          const db = await vtOpenIDB();
+          const rec = await new Promise((resolve, reject) => {
+            const tx = db.transaction(VT_IDB_STORE, 'readonly');
+            const req = tx.objectStore(VT_IDB_STORE).get(localKey);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+          });
+          if (rec && rec.blob) return rec.blob;
+        } catch (_) {}
+        // Fallback on Android APK: Capacitor private Directory.Data
+        const fs = vtCapFS();
+        if (fs) {
+          try {
+            const res = await fs.readFile({
+              path: 'vault_docs/' + vtLocalKeyToFileName(localKey),
+              directory: 'DATA'
+            });
+            if (res && res.data) {
+              const lower = localKey.toLowerCase();
+              const guessed = lower.endsWith('.pdf') ? 'application/pdf' : lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+              return vtBase64ToBlob(res.data, guessed);
+            }
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      async function deleteLocalFile(localKey) {
+        try {
+          const db = await vtOpenIDB();
+          await new Promise((resolve) => {
+            const tx = db.transaction(VT_IDB_STORE, 'readwrite');
+            tx.objectStore(VT_IDB_STORE).delete(localKey);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (_) {}
+        const fs = vtCapFS();
+        if (fs) {
+          try {
+            await fs.deleteFile({
+              path: 'vault_docs/' + vtLocalKeyToFileName(localKey),
+              directory: 'DATA'
+            });
+          } catch (_) {}
+        }
+        if (state.signedUrls && state.signedUrls[localKey] && String(state.signedUrls[localKey]).startsWith('blob:')) {
+          try { URL.revokeObjectURL(state.signedUrls[localKey]); } catch (_) {}
+          delete state.signedUrls[localKey];
+        }
+      }
+
+      async function getLocalStorageStats() {
+        let count = 0, bytes = 0;
+        try {
+          const db = await vtOpenIDB();
+          await new Promise((resolve) => {
+            const tx = db.transaction(VT_IDB_STORE, 'readonly');
+            const req = tx.objectStore(VT_IDB_STORE).openCursor();
+            req.onsuccess = (e) => {
+              const cursor = e.target.result;
+              if (cursor) {
+                count++;
+                const v = cursor.value;
+                bytes += (v && (v.size || (v.blob && v.blob.size))) || 0;
+                cursor.continue();
+              } else {
+                resolve();
+              }
+            };
+            req.onerror = () => resolve();
+          });
+        } catch (_) {}
+        return { count, bytes };
+      }
+
+      async function updateLocalStorageBadge() {
+        const el = document.getElementById('localStorageStatsText');
+        if (!el) return;
+        const { count, bytes } = await getLocalStorageStats();
+        const mb = (bytes / 1048576).toFixed(bytes > 0 && bytes < 104857 ? 2 : 1);
+        el.textContent = count === 0 ? '0 local files yet' : `${count} file${count === 1 ? '' : 's'} on phone • ${mb} MB`;
+      }
+
+      async function ensureLocalUrlsLoaded() {
+        const localDocs = state.docs.filter(d => isLocalPath(d.file_path));
+        let changed = false;
+        for (const d of localDocs) {
+          if (state.signedUrls[d.file_path]) continue;
+          const blob = await getLocalFileBlob(d.file_path);
+          if (blob) {
+            state.signedUrls[d.file_path] = URL.createObjectURL(blob);
+            changed = true;
+          }
+        }
+        return changed;
+      }
+
+      async function promoteLocalDocToCloudForSafeLink(doc) {
+        if (!doc || !isLocalPath(doc.file_path) || !sb || !state.user) return doc;
+        const blob = await getLocalFileBlob(doc.file_path);
+        if (!blob) throw new Error(`Local file missing for "${doc.title}". Re-upload or restore backup first.`);
+        const safeName = doc.file_path.slice(LOCAL_PREFIX.length).replace(/[^a-zA-Z0-9._-]/g, '_');
+        const cloudPath = `${state.user.id}/${Date.now()}-${safeName}`;
+        const contentType = doc.file_type || blob.type || (safeName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+        const { error: upErr } = await sb.storage.from(BUCKET).upload(cloudPath, blob, { upsert: false, contentType });
+        if (upErr) throw upErr;
+        const { error: dbErr } = await sb.from('documents').update({ file_path: cloudPath }).eq('id', doc.id);
+        if (dbErr) throw dbErr;
+        const oldKey = doc.file_path;
+        doc.file_path = cloudPath;
+        if (state.signedUrls[oldKey]) {
+          state.signedUrls[cloudPath] = state.signedUrls[oldKey];
+        }
+        return doc;
+      }
       if (window.pdfjsLib) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
       const PUBLIC_LINK_BASE = (location.protocol === 'https:' && !location.hostname.includes('localhost')) ? (location.origin + location.pathname) : 'https://vaulttap.vercel.app/';
       async function hashPin(pin) {
@@ -1612,6 +1825,7 @@
       document.getElementById('accountMenuBtn').addEventListener('click', () => {
         if (state.user) hydrateProfileUi(state.user);
         setAccountTab('overview');
+        updateLocalStorageBadge();
         openModal('accountModal');
         refreshIcons();
       });
@@ -1700,8 +1914,12 @@
           state.isLoadingCloud = false;
           renderAll();
 
-          // Fetch short-lived signed URLs for private vault-docs files in background
-          const paths = state.docs.filter(d => d.file_path).map(d => d.file_path);
+          // Load on-device files immediately + fetch signed URLs only for cloud-synced docs
+          const localChanged = await ensureLocalUrlsLoaded();
+          if (localChanged) renderAll();
+          updateLocalStorageBadge();
+
+          const paths = state.docs.filter(d => d.file_path && !isLocalPath(d.file_path)).map(d => d.file_path);
           if (paths.length > 0) {
             const { data: signed } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
             if (signed) {
@@ -1715,6 +1933,104 @@
           state.isLoadingCloud = false;
         }
       }
+
+
+      // Export / Restore Portable Backup (Save to phone or Google Drive app)
+      document.getElementById('exportBackupBtn').addEventListener('click', async () => {
+        const btn = document.getElementById('exportBackupBtn');
+        btn.disabled = true;
+        btn.textContent = 'Exporting...';
+        try {
+          const files = {};
+          for (const d of state.docs) {
+            if (!isLocalPath(d.file_path)) continue;
+            const blob = await getLocalFileBlob(d.file_path);
+            if (!blob) continue;
+            files[d.file_path] = {
+              type: d.file_type || blob.type || 'application/octet-stream',
+              data: await vtBlobToBase64(blob)
+            };
+          }
+          const payload = {
+            app: 'VaultTap',
+            version: 1,
+            exported_at: new Date().toISOString(),
+            docs: state.docs,
+            packs: state.packs,
+            files
+          };
+          const jsonStr = JSON.stringify(payload);
+          const fileName = `VaultTap-Backup-${new Date().toISOString().slice(0, 10)}.vaulttap.json`;
+          const cap = window.Capacitor;
+          if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.Filesystem && cap.Plugins.Share) {
+            const b64 = await vtBlobToBase64(new Blob([jsonStr], { type: 'application/json' }));
+            await cap.Plugins.Filesystem.writeFile({ path: fileName, data: b64, directory: 'CACHE', recursive: true });
+            const uriRes = await cap.Plugins.Filesystem.getUri({ path: fileName, directory: 'CACHE' });
+            await cap.Plugins.Share.share({ title: 'VaultTap Backup', url: uriRes.uri, dialogTitle: 'Save Backup (e.g. Google Drive)' });
+            showToast('Backup ready to save!', 'success');
+          } else {
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = fileName; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            showToast('Backup downloaded! Save it to Google Drive.', 'success');
+          }
+        } catch (err) {
+          if (!(err && String(err.message || '').toLowerCase().includes('cancel'))) {
+            showToast(err.message || 'Export failed', 'warning');
+          }
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="download" class="w-3.5 h-3.5"></i><span>Export Backup</span>';
+          refreshIcons();
+        }
+      });
+
+      document.getElementById('restoreBackupBtn').addEventListener('click', () => {
+        document.getElementById('restoreBackupInput').click();
+      });
+
+      document.getElementById('restoreBackupInput').addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        const btn = document.getElementById('restoreBackupBtn');
+        btn.disabled = true;
+        btn.textContent = 'Restoring...';
+        try {
+          const text = await f.text();
+          const data = JSON.parse(text);
+          if (data.app !== 'VaultTap' || !data.files) throw new Error('Invalid VaultTap backup file.');
+          let restored = 0;
+          for (const [key, entry] of Object.entries(data.files)) {
+            if (!isLocalPath(key) || !entry || !entry.data) continue;
+            const blob = vtBase64ToBlob(entry.data, entry.type || 'application/octet-stream');
+            await saveLocalFile(key, blob, entry.type);
+            state.signedUrls[key] = URL.createObjectURL(blob);
+            restored++;
+          }
+          // Restore any metadata records missing from this account
+          if (sb && state.user && Array.isArray(data.docs)) {
+            const existingIds = new Set(state.docs.map(d => d.id));
+            const existingPaths = new Set(state.docs.map(d => d.file_path).filter(Boolean));
+            for (const d of data.docs) {
+              if (existingIds.has(d.id) || (d.file_path && existingPaths.has(d.file_path))) continue;
+              const { id, created_at, ...rest } = d;
+              await sb.from('documents').insert({ ...rest, user_id: state.user.id });
+            }
+          }
+          await syncFromCloud();
+          updateLocalStorageBadge();
+          showToast(`Restored ${restored} local file(s)!`, 'success');
+        } catch (err) {
+          showToast(err.message || 'Restore failed', 'warning');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Restore Backup</span>';
+          refreshIcons();
+        }
+      });
 
       // Navigation + Realtime 1:1 Finger-Tracking Swipe Carousel
       const TAB_ORDER = ['docs', 'packs', 'expiry', 'links'];
@@ -2129,17 +2445,17 @@
         if (!sb || !state.user) return;
         const btn = document.getElementById('saveDocSubmitBtn');
         btn.disabled = true;
-        btn.textContent = 'Uploading...';
+        btn.textContent = 'Saving...';
         try {
           let file_path = null, file_type = null, file_size = 'Card';
           if (state.pendingFile) {
             const f = state.pendingFile;
             const safeName = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            file_path = `${state.user.id}/${Date.now()}-${safeName}`;
-            const { error: upErr } = await sb.storage.from(BUCKET).upload(file_path, f, { upsert: false });
-            if (upErr) throw upErr;
             file_type = f.type || (safeName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
             file_size = Math.max(0.1, f.size / 1048576).toFixed(1) + ' MB';
+            file_path = `${LOCAL_PREFIX}${Date.now()}-${safeName}`;
+            await saveLocalFile(file_path, f, file_type);
+            state.signedUrls[file_path] = URL.createObjectURL(f);
           }
           const payload = {
             user_id: state.user.id,
@@ -2160,12 +2476,12 @@
           state.pendingFile = null;
           closeModal('addModal');
           await syncFromCloud();
-          showToast('Saved to your vault!', 'success');
+          showToast('Saved on your device!', 'success');
         } catch (err) {
           showToast(err.message || 'Upload failed', 'warning');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Save to Cloud';
+          btn.textContent = 'Save to Vault';
         }
       });
 
@@ -2216,7 +2532,10 @@
         const doc = state.docs.find(d => d.id === state.detailDocId);
         if (!doc || !sb) return;
         try {
-          if (doc.file_path) await sb.storage.from(BUCKET).remove([doc.file_path]);
+          if (doc.file_path) {
+            if (isLocalPath(doc.file_path)) await deleteLocalFile(doc.file_path);
+            else await sb.storage.from(BUCKET).remove([doc.file_path]);
+          }
           const { error } = await sb.from('documents').delete().eq('id', doc.id);
           if (error) throw error;
           closeModal('detailModal');
@@ -2886,6 +3205,24 @@
         const rawPin = document.getElementById('linkPinInput').value.replace(/\D/g, '').slice(0, 4);
         if (usePin && rawPin.length !== 4) return showToast('Enter a 4-digit PIN', 'warning');
         const pin_hash = usePin ? await hashPin(rawPin) : null;
+        const genBtn = document.getElementById('generateLinkBtn');
+        const origLabel = genBtn.textContent;
+        genBtn.disabled = true;
+        genBtn.textContent = 'Preparing Safe Link...';
+        try {
+          const targetDocs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+          const localToSync = targetDocs.filter(d => isLocalPath(d.file_path));
+          for (const ld of localToSync) {
+            await promoteLocalDocToCloudForSafeLink(ld);
+          }
+          if (localToSync.length > 0) showToast(`Synced ${localToSync.length} doc(s) for Safe Link`, 'success');
+        } catch (err) {
+          genBtn.disabled = false;
+          genBtn.textContent = origLabel;
+          return showToast(err.message || 'Could not prepare Safe Link', 'warning');
+        }
+        genBtn.disabled = false;
+        genBtn.textContent = origLabel;
         const hours = expChoice === '1 Hour' ? 1 : expChoice === '7 Days' ? 168 : 24;
         const expires_at = new Date(Date.now() + hours * 3600000).toISOString();
         const { error } = await sb.from('safe_links').insert({
@@ -3031,7 +3368,13 @@
         refreshIcons();
 
         let url = doc.file_path ? state.signedUrls[doc.file_path] : null;
-        if (doc.file_path && !url && sb) {
+        if (doc.file_path && !url && isLocalPath(doc.file_path)) {
+          const blob = await getLocalFileBlob(doc.file_path);
+          if (blob) {
+            url = URL.createObjectURL(blob);
+            state.signedUrls[doc.file_path] = url;
+          }
+        } else if (doc.file_path && !url && sb) {
           try {
             const { data: signed } = await sb.storage.from(BUCKET).createSignedUrl(doc.file_path, 3600);
             if (signed && signed.signedUrl) {
