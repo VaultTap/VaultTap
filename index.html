@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>VaultTap — Smart Document Wallet & 1-Tap Safe Send</title>
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="theme-color" id="themeColorMeta" content="#070b12" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -1317,10 +1317,12 @@
         const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
         const sun = document.getElementById('themeIconSun');
         const moon = document.getElementById('themeIconMoon');
+        const tc = document.getElementById('themeColorMeta');
         if (sun && moon) {
           sun.classList.toggle('hidden', !isDark);
           moon.classList.toggle('hidden', isDark);
         }
+        if (tc) tc.setAttribute('content', isDark ? '#070b12' : '#f4f6f9');
       }
       document.getElementById('themeToggleBtn').addEventListener('click', () => {
         const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
@@ -1656,7 +1658,7 @@
               </div>
               <div class="min-w-0">
                 <p class="font-mono text-base font-bold leading-none text-slate-900">${activeLinks.length}</p>
-                <p class="text-[10px] font-medium text-slate-500 mt-0.5 truncate">Live Links</p>
+                <p class="text-[10px] font-medium text-slate-500 mt-0.5 truncate">Links</p>
               </div>
             </div>
             <div class="vt-surface bg-white rounded-2xl border border-slate-200/80 px-3 py-2.5 flex items-center gap-2.5">
