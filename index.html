@@ -14,6 +14,7 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -303,21 +304,36 @@
               <button type="button" id="modeLinkBtn" class="py-1.5 rounded-lg text-xs font-semibold transition text-slate-600">Safe Link</button>
             </div>
 
-            <div id="directSendPanel" class="space-y-2.5">
+            <div id="directSendPanel" class="space-y-3">
+              <div class="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-slate-700">Export Format</span>
+                  <span id="estFileSize" class="text-[11px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md">~</span>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5" id="formatPicker">
+                  <button type="button" data-fmt="pdf" class="fmt-btn py-1.5 rounded-lg text-[11px] font-semibold border transition">PDF</button>
+                  <button type="button" data-fmt="jpg" class="fmt-btn py-1.5 rounded-lg text-[11px] font-semibold border transition">JPG</button>
+                  <button type="button" data-fmt="png" class="fmt-btn py-1.5 rounded-lg text-[11px] font-semibold border transition">PNG</button>
+                  <button type="button" data-fmt="webp" class="fmt-btn py-1.5 rounded-lg text-[11px] font-semibold border transition">WebP</button>
+                </div>
+                <div id="qualityWrap" class="space-y-1 pt-0.5">
+                  <div class="flex items-center justify-between text-[11px] text-slate-500">
+                    <span>Compression Quality</span>
+                    <span id="qualityVal" class="font-mono font-semibold text-slate-700">85%</span>
+                  </div>
+                  <input id="exportQuality" type="range" min="20" max="100" step="5" value="85" class="w-full accent-slate-900 cursor-pointer" />
+                </div>
+              </div>
               <div class="grid grid-cols-2 gap-2">
-                <button type="button" id="downloadCopyBtn" class="flex items-center justify-center gap-1.5 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
-                  <i data-lucide="image-down" class="w-4 h-4"></i>
-                  <span>Save PNG</span>
+                <button type="button" id="downloadConvertedBtn" class="flex items-center justify-center gap-1.5 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+                  <i data-lucide="download" class="w-4 h-4"></i>
+                  <span id="downloadBtnLabel">Download PDF</span>
                 </button>
-                <button type="button" id="downloadPdfBtn" class="flex items-center justify-center gap-1.5 h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">
-                  <i data-lucide="file-down" class="w-4 h-4"></i>
-                  <span>Export PDF</span>
+                <button type="button" id="nativeShareBtn" class="flex items-center justify-center gap-1.5 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                  <i data-lucide="share-2" class="w-4 h-4"></i>
+                  <span>Share</span>
                 </button>
               </div>
-              <button type="button" id="nativeShareBtn" class="w-full flex items-center justify-center gap-2 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
-                <i data-lucide="share-2" class="w-4 h-4"></i>
-                <span>Share via WhatsApp / Email / Apps</span>
-              </button>
             </div>
 
             <div id="safeLinkPanel" class="hidden space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5">
@@ -562,6 +578,20 @@
     </div>
   </div>
 
+  <!-- Public Safe Link Viewer Screen (opens via ?s=<token> without login) -->
+  <div id="publicViewerScreen" class="hidden fixed inset-0 z-[80] bg-slate-950 text-white flex flex-col overflow-hidden">
+    <div class="px-4 sm:px-6 h-14 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-slate-950/95">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
+          <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+        </div>
+        <span class="font-bold text-sm truncate" id="pvHeaderTitle">VaultTap Safe Link</span>
+      </div>
+      <span id="pvBadge" class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 shrink-0">View Only</span>
+    </div>
+    <div id="pvBody" class="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-center"></div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-sm"></div>
 
@@ -570,6 +600,18 @@
       const SUPABASE_URL = 'https://izzgxtqglbdyecghenda.supabase.co';
       const SUPABASE_KEY = 'sb_publishable__HwIWNSAuMc7FzcXd09-YA_psCoU9zf';
       const BUCKET = 'Vault-docs';
+      if (window.pdfjsLib) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
+      const PUBLIC_LINK_BASE = (location.protocol === 'https:' && !location.hostname.includes('localhost')) ? (location.origin + location.pathname) : 'https://vaulttap.vercel.app/';
+      async function hashPin(pin) {
+        const str = 'vt-link-v1:' + String(pin);
+        if (window.crypto && window.crypto.subtle) {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return 'fb-' + (h >>> 0).toString(16);
+      }
       const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
       const TODAY_STR = new Date().toISOString().slice(0, 10);
@@ -595,6 +637,9 @@
         search: '',
         sendContext: { docIds: [], title: '' },
         sendMode: 'direct',
+        exportFormat: 'jpg',
+        exportQuality: 85,
+        pdfFirstPageImg: null,
         detailDocId: null,
         redactBoxes: [],
         pendingFile: null
@@ -1223,7 +1268,7 @@
           return;
         }
         list.innerHTML = state.links.map(l => {
-          const url = `${location.origin}${location.pathname}?s=${l.token}`;
+          const url = `${PUBLIC_LINK_BASE}?s=${l.token}`;
           return `
             <div class="bg-white rounded-2xl border border-slate-200/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${l.revoked ? 'opacity-60' : ''}">
               <div class="min-w-0 flex-1">
@@ -1284,8 +1329,12 @@
         } else chips.classList.add('hidden');
         setSendMode(initialMode);
         updatePurposeChipStyles();
+        const onlyDoc = docIds.length === 1 ? state.docs.find(d => d.id === docIds[0]) : null;
+        state.exportFormat = (onlyDoc && onlyDoc.file_type === 'application/pdf') ? 'pdf' : (docIds.length > 1 ? 'pdf' : 'jpg');
+        state.pdfFirstPageImg = null;
         openModal('sendModal');
         drawWatermarkPreview();
+        updateFormatUi();
         refreshIcons();
       }
 
@@ -1389,17 +1438,21 @@
             ctx.fillText('Loading original image...', 320, 210); ctx.textAlign = 'left';
           }
         } else if (singleIsPdf) {
-          canvas.width = 760; canvas.height = 420;
-          ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 760, 420);
-          ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.strokeRect(24, 24, 712, 372);
-          ctx.fillStyle = '#dc2626'; ctx.font = '800 14px Inter, sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText('ORIGINAL PDF READY', 380, 165);
-          ctx.fillStyle = '#0f172a'; ctx.font = '700 22px Inter, sans-serif';
-          ctx.fillText(singleDoc.title, 380, 200);
-          ctx.fillStyle = '#64748b'; ctx.font = '500 13px Inter, sans-serif';
-          ctx.fillText('Tap "Export PDF" to stamp watermark onto every original page.', 380, 234);
-          ctx.textAlign = 'left';
-          if (wmOn) drawWatermarkOnCtx(ctx, 760, 420, fullStamp, wmOpacity);
+          const cached = state.pdfFirstPageImg && state.pdfFirstPageImg.url === singleUrl ? state.pdfFirstPageImg.canvas : null;
+          if (cached) {
+            if (canvas.width !== cached.width || canvas.height !== cached.height) {
+              canvas.width = cached.width; canvas.height = cached.height;
+            }
+            ctx.drawImage(cached, 0, 0);
+            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); });
+            if (wmOn) drawWatermarkOnCtx(ctx, canvas.width, canvas.height, fullStamp, wmOpacity);
+          } else {
+            canvas.width = 760; canvas.height = 420;
+            ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 760, 420);
+            ctx.fillStyle = '#64748b'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText('Rendering PDF preview for conversion...', 380, 210); ctx.textAlign = 'left';
+            renderPdfPreviewToCache(singleUrl);
+          }
         } else {
           canvas.width = 760; canvas.height = 480;
           ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 760, 480);
@@ -1425,6 +1478,7 @@
 
         const badge = document.getElementById('previewBadge');
         badge.textContent = wmOn ? 'Watermarked' : 'Original';
+        if (document.getElementById('estFileSize')) updateFormatUi();
       }
 
       // Interactive drag-to-redact
@@ -1499,53 +1553,140 @@
         return merged.save();
       }
 
-      document.getElementById('downloadCopyBtn').addEventListener('click', () => {
-        const a = document.createElement('a');
-        a.download = `${(state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-protected.png`;
-        a.href = wmCanvas.toDataURL('image/png');
-        a.click();
-        showToast('Protected PNG downloaded', 'success');
+      let pdfRenderBusy = false;
+      async function renderPdfPreviewToCache(url) {
+        if (!window.pdfjsLib || pdfRenderBusy) return;
+        pdfRenderBusy = true;
+        try {
+          const pdf = await window.pdfjsLib.getDocument({ url }).promise;
+          const page = await pdf.getPage(1);
+          const vp = page.getViewport({ scale: 1.6 });
+          const off = document.createElement('canvas');
+          off.width = Math.round(vp.width);
+          off.height = Math.round(vp.height);
+          await page.render({ canvasContext: off.getContext('2d'), viewport: vp }).promise;
+          state.pdfFirstPageImg = { url, canvas: off };
+          drawWatermarkPreview();
+          updateFormatUi();
+        } catch (e) {}
+        pdfRenderBusy = false;
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
+        if (bytes < 1048576) return Math.round(bytes / 1024) + ' KB';
+        return (bytes / 1048576).toFixed(2) + ' MB';
+      }
+
+      function getMimeForFmt(fmt) {
+        if (fmt === 'jpg') return 'image/jpeg';
+        if (fmt === 'webp') return 'image/webp';
+        if (fmt === 'png') return 'image/png';
+        return 'application/pdf';
+      }
+
+      function updateFormatUi() {
+        const fmt = state.exportFormat;
+        document.querySelectorAll('.fmt-btn').forEach(btn => {
+          btn.className = btn.dataset.fmt === fmt
+            ? 'fmt-btn py-1.5 rounded-lg text-[11px] font-bold border bg-slate-900 text-white border-slate-900 transition'
+            : 'fmt-btn py-1.5 rounded-lg text-[11px] font-semibold border bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300 transition';
+        });
+        const lossy = fmt === 'jpg' || fmt === 'webp';
+        document.getElementById('qualityWrap').classList.toggle('hidden', !lossy);
+        document.getElementById('qualityVal').textContent = state.exportQuality + '%';
+        document.getElementById('downloadBtnLabel').textContent = 'Save ' + fmt.toUpperCase();
+
+        const estEl = document.getElementById('estFileSize');
+        if (fmt === 'pdf') {
+          estEl.textContent = 'PDF • Ready';
+        } else {
+          wmCanvas.toBlob(blob => {
+            if (blob) estEl.textContent = '~' + formatBytes(blob.size);
+          }, getMimeForFmt(fmt), lossy ? state.exportQuality / 100 : undefined);
+        }
+      }
+
+      document.querySelectorAll('.fmt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.exportFormat = btn.dataset.fmt;
+          updateFormatUi();
+        });
       });
 
-      document.getElementById('downloadPdfBtn').addEventListener('click', async () => {
-        try {
-          showToast('Exporting protected PDF...');
+      document.getElementById('exportQuality').addEventListener('input', (e) => {
+        state.exportQuality = parseInt(e.target.value, 10) || 85;
+        updateFormatUi();
+      });
+
+      async function buildExportFile() {
+        const fmt = state.exportFormat;
+        const safeName = (state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        if (fmt === 'pdf') {
           const pdfBytes = await buildProtectedPdfBytes();
-          const url = URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' }));
+          return new File([pdfBytes], `${safeName}-protected.pdf`, { type: 'application/pdf' });
+        }
+        const mime = getMimeForFmt(fmt);
+        const q = (fmt === 'jpg' || fmt === 'webp') ? state.exportQuality / 100 : undefined;
+        // Draw onto solid white background for JPG so transparent pixels don't turn black
+        let targetCanvas = wmCanvas;
+        if (fmt === 'jpg') {
+          const tmp = document.createElement('canvas');
+          tmp.width = wmCanvas.width; tmp.height = wmCanvas.height;
+          const tctx = tmp.getContext('2d');
+          tctx.fillStyle = '#ffffff';
+          tctx.fillRect(0, 0, tmp.width, tmp.height);
+          tctx.drawImage(wmCanvas, 0, 0);
+          targetCanvas = tmp;
+        }
+        const blob = await new Promise(res => targetCanvas.toBlob(res, mime, q));
+        return new File([blob], `${safeName}-protected.${fmt}`, { type: mime });
+      }
+
+      document.getElementById('downloadConvertedBtn').addEventListener('click', async () => {
+        try {
+          showToast(`Preparing ${state.exportFormat.toUpperCase()}...`);
+          const file = await buildExportFile();
+          const url = URL.createObjectURL(file);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-protected.pdf`;
+          a.download = file.name;
           a.click();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
-          showToast('Protected PDF downloaded!', 'success');
+          showToast(`Saved ${file.name} (${formatBytes(file.size)})`, 'success');
         } catch (err) {
-          showToast(err.message || 'PDF export failed', 'warning');
+          showToast(err.message || 'Export failed', 'warning');
         }
       });
 
       document.getElementById('nativeShareBtn').addEventListener('click', async () => {
-        const docs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
-        const onlyPdf = docs.length === 1 && docs[0].file_type === 'application/pdf';
-        const safeName = (state.sendContext.title || 'document').toLowerCase().replace(/[^a-z0-9]+/g, '-');
         try {
-          const file = onlyPdf
-            ? new File([await buildProtectedPdfBytes()], `${safeName}-protected.pdf`, { type: 'application/pdf' })
-            : new File([await new Promise(res => wmCanvas.toBlob(res, 'image/png'))], `${safeName}-protected.png`, { type: 'image/png' });
+          const file = await buildExportFile();
           if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
             await navigator.share({ title: state.sendContext.title, files: [file] });
             showToast('Shared!', 'success');
             return;
           }
+          // Fallback download
+          const url = URL.createObjectURL(file);
+          const a = document.createElement('a');
+          a.href = url; a.download = file.name; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast(`Saved ${file.name} — attach in your app`, 'success');
         } catch (err) {
           if (err && err.name === 'AbortError') return;
+          showToast(err.message || 'Share failed', 'warning');
         }
-        document.getElementById(onlyPdf ? 'downloadPdfBtn' : 'downloadCopyBtn').click();
       });
 
       document.getElementById('generateLinkBtn').addEventListener('click', async () => {
         if (!sb || !state.user) return;
         const token = Math.random().toString(36).slice(2, 7) + '-' + Math.random().toString(36).slice(2, 7);
         const expChoice = document.getElementById('linkExpirySelect').value;
+        const usePin = document.getElementById('toggleLinkPin').checked;
+        const rawPin = document.getElementById('linkPinInput').value.replace(/\D/g, '').slice(0, 4);
+        if (usePin && rawPin.length !== 4) return showToast('Enter a 4-digit PIN', 'warning');
+        const pin_hash = usePin ? await hashPin(rawPin) : null;
         const hours = expChoice === '1 Hour' ? 1 : expChoice === '7 Days' ? 168 : 24;
         const expires_at = new Date(Date.now() + hours * 3600000).toISOString();
         const { error } = await sb.from('safe_links').insert({
@@ -1553,12 +1694,13 @@
           token,
           target_label: state.sendContext.title,
           doc_ids: state.sendContext.docIds,
-          purpose: document.getElementById('toggleWatermark').checked ? document.getElementById('watermarkText').value.trim() : 'Original',
+          purpose: document.getElementById('toggleWatermark').checked ? document.getElementById('watermarkText').value.trim() : 'Protected Copy',
+          pin_hash,
           expires_at,
           one_time: expChoice === 'One-Time View'
         });
         if (error) return showToast(error.message, 'warning');
-        const url = `${location.origin}${location.pathname}?s=${token}`;
+        const url = `${PUBLIC_LINK_BASE}?s=${token}`;
         copyText(url, 'Safe Link');
         closeModal('sendModal');
         await syncFromCloud();
@@ -1573,8 +1715,93 @@
         renderLinksTab();
       }
 
-      // Boot: Check active Supabase session
+      // Public Safe Link Viewer (?s=<token>)
+      async function openPublicSafeLink(token, pin = '') {
+        const screen = document.getElementById('publicViewerScreen');
+        const body = document.getElementById('pvBody');
+        const titleEl = document.getElementById('pvHeaderTitle');
+        document.getElementById('authScreen').classList.add('hidden');
+        screen.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        body.innerHTML = `<div class="text-sm text-slate-400">Verifying safe link...</div>`;
+        refreshIcons();
+
+        try {
+          const pinHash = pin ? await hashPin(pin) : null;
+          const res = await fetch(`${SUPABASE_URL}/functions/v1/get-safe-link`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY },
+            body: JSON.stringify({ token, pin_hash: pinHash })
+          });
+          const data = await res.json();
+          if (data.requiresPin) {
+            titleEl.textContent = data.target_label || 'Protected Document';
+            body.innerHTML = `
+              <form id="pvPinForm" class="w-full max-w-xs bg-white/5 border border-white/10 rounded-3xl p-6 text-center space-y-4">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center mx-auto"><i data-lucide="lock" class="w-6 h-6"></i></div>
+                <div><h2 class="font-bold text-base">PIN Protected Link</h2><p class="text-xs text-slate-400 mt-1">Enter the 4-digit PIN to view.</p></div>
+                <input id="pvPinInput" type="password" inputmode="numeric" maxlength="4" required placeholder="••••" class="w-36 mx-auto block h-11 text-center font-mono text-lg tracking-widest rounded-xl bg-white/10 border border-white/15 text-white focus:outline-none" />
+                ${data.error ? `<p class="text-xs text-red-400 font-medium">${escapeHtml(data.error)}</p>` : ''}
+                <button type="submit" class="w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm">Unlock &amp; View</button>
+              </form>
+            `;
+            refreshIcons();
+            document.getElementById('pvPinForm').addEventListener('submit', (ev) => {
+              ev.preventDefault();
+              openPublicSafeLink(token, document.getElementById('pvPinInput').value.trim());
+            });
+            return;
+          }
+          if (!res.ok || data.error) throw new Error(data.error || 'This link is expired, revoked, or invalid.');
+
+          titleEl.textContent = data.target_label || 'Shared Document';
+          const stamp = escapeHtml((data.purpose || 'VIEW ONLY COPY').toUpperCase());
+          const docsHtml = (data.docs || []).map(d => {
+            if (d.file_type === 'application/pdf') {
+              return `
+                <div class="w-full max-w-2xl bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3">
+                  <p class="font-bold text-base">${escapeHtml(d.title)}</p>
+                  <p class="text-xs text-slate-400">Watermarked purpose: ${stamp}</p>
+                  <a href="${d.url}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-5 h-10 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Temporary PDF</a>
+                </div>`;
+            }
+            return `
+              <div class="relative w-full max-w-2xl rounded-2xl overflow-hidden border border-white/10 bg-slate-900 select-none" oncontextmenu="return false">
+                <img src="${d.url}" alt="${escapeHtml(d.title)}" class="w-full h-auto block pointer-events-none" />
+                <div class="pointer-events-none absolute inset-0 flex flex-col justify-around overflow-hidden opacity-35 -rotate-12 scale-125">
+                  <div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${stamp} &bull; ${stamp}</div>
+                  <div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${stamp} &bull; ${stamp}</div>
+                  <div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${stamp} &bull; ${stamp}</div>
+                </div>
+              </div>`;
+          }).join('');
+
+          body.className = 'flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center gap-4';
+          body.innerHTML = `
+            <div class="w-full max-w-2xl rounded-xl bg-amber-500/10 border border-amber-400/25 px-3.5 py-2 text-xs text-amber-200 text-center">
+              View-only copy &bull; Purpose: <strong>${stamp}</strong> ${data.one_time ? '&bull; This one-time link has now self-destructed.' : ''}
+            </div>
+            ${docsHtml || '<p class="text-sm text-slate-400">No files attached to this link.</p>'}
+          `;
+        } catch (err) {
+          body.innerHTML = `
+            <div class="max-w-sm bg-white/5 border border-white/10 rounded-3xl p-6 text-center space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-red-500/15 text-red-400 flex items-center justify-center mx-auto"><i data-lucide="shield-off" class="w-6 h-6"></i></div>
+              <h2 class="font-bold text-base">Link Unavailable</h2>
+              <p class="text-xs text-slate-400">${escapeHtml(err.message)}</p>
+            </div>`;
+          refreshIcons();
+        }
+      }
+
+      // Boot: Handle ?s=<token> public safe link OR normal Supabase login
       (async function boot() {
+        const params = new URLSearchParams(location.search);
+        const safeToken = params.get('s');
+        if (safeToken) {
+          await openPublicSafeLink(safeToken);
+          return;
+        }
         switchTab('docs');
         if (!sb) return showAuthScreen();
         const { data } = await sb.auth.getSession();
