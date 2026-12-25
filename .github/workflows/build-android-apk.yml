@@ -40,6 +40,13 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          
+      - name: Generate Android App Icon
+        run: |
+          mkdir -p assets
+          cp icon.png assets/icon-only.png
+          cp icon.png assets/icon-foreground.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#0f172a'
 
       - name: Build Debug APK
         working-directory: android
