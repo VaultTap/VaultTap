@@ -3,7 +3,7 @@
 <script>try{const t=localStorage.getItem("vt_theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>VaultTap — Smart Document Wallet & 1-Tap Safe Send</title>
   <meta name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -94,7 +94,7 @@
       border-color: rgba(255, 255, 255, 0.09) !important;
     }
     html[data-theme="dark"] #mobileDock {
-      background: rgba(11, 17, 29, 0.84) !important;
+      background: rgba(11, 17, 29, 0.94) !important;
       border-color: rgba(255, 255, 255, 0.12) !important;
       box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
@@ -168,10 +168,59 @@
     }
     html[data-theme="dark"] input::placeholder { color: #64748b !important; }
     html[data-theme="dark"] select option { background-color: #0f172a; color: #f8fafc; }
-    html[data-theme="dark"] .modal-panel {
-      background: #0d1424 !important;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      color: #f1f5f9;
+    /* Solid opaque modals — fixes dark-mode transparency bleed */
+    html[data-theme="dark"] .modal-panel,
+    html[data-theme="dark"] .modal-panel.bg-white {
+      background-color: #0d1424 !important;
+      background-image: none !important;
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      color: #f1f5f9 !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.65), 0 24px 60px rgba(0, 0, 0, 0.75) !important;
+    }
+    html[data-theme="dark"] .modal-panel .bg-white:not(.keep-white),
+    html[data-theme="dark"] .modal-panel .bg-slate-50,
+    html[data-theme="dark"] .modal-panel .bg-slate-50\/70,
+    html[data-theme="dark"] .modal-panel .bg-slate-50\/80,
+    html[data-theme="dark"] .modal-panel .bg-slate-100 {
+      background-color: #141e33 !important;
+    }
+    html[data-theme="dark"] .modal-panel input:not([type="checkbox"]):not([type="range"]),
+    html[data-theme="dark"] .modal-panel select {
+      background-color: #17233b !important;
+      border-color: rgba(255, 255, 255, 0.14) !important;
+      color: #f8fafc !important;
+    }
+    html[data-theme="dark"] .modal-backdrop {
+      background-color: rgba(2, 6, 23, 0.80) !important;
+      backdrop-filter: blur(8px) !important;
+      -webkit-backdrop-filter: blur(8px) !important;
+    }
+    html[data-theme="light"] .modal-backdrop {
+      background-color: rgba(15, 23, 42, 0.50) !important;
+      backdrop-filter: blur(4px) !important;
+      -webkit-backdrop-filter: blur(4px) !important;
+    }
+    /* Safe-area & full-screen device fit */
+    html, body { min-height: 100dvh; overflow-x: hidden; }
+    .safe-top { padding-top: env(safe-area-inset-top, 0px); }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .modal-panel { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    #mobileDock {
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+      left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+      right: calc(12px + env(safe-area-inset-right, 0px)) !important;
+      background: rgba(11, 17, 29, 0.94) !important;
+    }
+    html[data-theme="light"] #mobileDock {
+      background: rgba(255, 255, 255, 0.94) !important;
+    }
+    .main-safe-bottom {
+      padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    }
+    @media (min-width: 768px) {
+      .main-safe-bottom { padding-bottom: 40px; }
     }
     html[data-theme="dark"] .bg-slate-900:not(.keep-slate) {
       background-color: #10b981 !important;
@@ -291,11 +340,11 @@
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="min-h-[100dvh] flex flex-col">
 
   <!-- Top Navigation Bar -->
-  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+  <header class="sticky top-0 z-30 safe-top bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+    <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
       <!-- Brand -->
       <div class="flex items-center gap-2.5 min-w-0 shrink-0">
         <div class="brand-badge w-9 h-9 rounded-xl flex items-center justify-center shadow-sm">
@@ -354,15 +403,15 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 pb-28 md:pb-10">
+  <main class="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 main-safe-bottom">
     <div id="tabViewport">
       <div id="tabTrack">
     <!-- DOCUMENTS TAB -->
     <section id="tab-docs" class="tab-pane space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Your Document Wallet</h1>
-          <p class="text-sm text-slate-500 mt-0.5">Backed up privately in your encrypted vault. Tap <span class="font-medium text-slate-700">Safe Send</span> to watermark &amp; share cleanly.</p>
+          <h1 id="dynamicGreeting" class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">Welcome back 👋</h1>
+          <p id="dynamicGreetingSub" class="text-xs sm:text-sm text-slate-500 mt-0.5">Your private vault is locked &amp; ready. Tap <span class="font-semibold text-slate-700">Safe Send</span> to share safely 🛡️</p>
         </div>
         <div class="relative w-full sm:w-72">
           <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -749,34 +798,74 @@
     </div>
   </div>
 
-  <!-- Account Modal -->
+  <!-- Account & Edit Profile Modal -->
   <div id="accountModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="accountModal"></div>
-    <div class="modal-panel relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
+    <div class="modal-panel relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
       <div class="sheet-handle sm:hidden shrink-0"></div>
-      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h2 class="font-bold text-slate-900 text-base">Your Account</h2>
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <h2 class="font-bold text-slate-900 text-base">Account &amp; Profile</h2>
         <button data-close="accountModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <div class="p-5 space-y-4">
-        <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
-          <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-sm" id="accountAvatar">VT</div>
-          <div class="min-w-0">
+      <div class="px-5 pt-3 shrink-0">
+        <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+          <button type="button" id="acctTabOverview" class="py-1.5 rounded-lg text-xs font-bold transition bg-white text-slate-900 shadow-xs">👤 Overview</button>
+          <button type="button" id="acctTabEdit" class="py-1.5 rounded-lg text-xs font-semibold transition text-slate-500">✏️ Edit Profile</button>
+        </div>
+      </div>
+      <div id="acctOverviewPanel" class="p-5 overflow-y-auto space-y-4">
+        <div class="flex items-center gap-3.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+          <div class="w-12 h-12 rounded-2xl brand-badge flex items-center justify-center font-extrabold text-sm shrink-0" id="accountAvatar">VT</div>
+          <div class="min-w-0 flex-1">
             <p class="font-bold text-sm text-slate-900 truncate" id="accountNameDisplay">User</p>
             <p class="text-xs text-slate-500 truncate" id="accountEmailDisplay">Signed in</p>
+            <div id="accountMetaBadges" class="flex flex-wrap gap-1.5 mt-1.5"></div>
           </div>
         </div>
-        <div class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-3 py-2 text-[11px] text-emerald-800 flex items-center gap-2">
+        <div class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-3 py-2.5 text-[11px] text-emerald-800 flex items-center gap-2">
           <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
           <span>Private cloud backup is active and encrypted.</span>
         </div>
+        <button type="button" id="goToEditProfileBtn" class="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+          <i data-lucide="user-pen" class="w-4 h-4"></i>
+          <span>Edit Profile Details</span>
+        </button>
         <button type="button" id="signOutBtn" class="w-full h-10 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center justify-center gap-2 transition">
           <i data-lucide="log-out" class="w-4 h-4"></i>
           <span>Sign Out</span>
         </button>
       </div>
+      <form id="editProfileForm" class="hidden p-5 overflow-y-auto space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+          <input id="profFullName" type="text" required placeholder="Your full name" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Phone (optional)</label>
+            <input id="profPhone" type="tel" placeholder="+91 98..." class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">City (optional)</label>
+            <input id="profCity" type="text" placeholder="e.g. Mumbai" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Default Holder Name</label>
+          <input id="profDefaultHolder" type="text" placeholder="Auto-filled on new documents" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+        </div>
+        <div class="pt-2 border-t border-slate-100">
+          <label class="block text-xs font-semibold text-slate-700 mb-1">New Password (leave blank to keep)</label>
+          <input id="profNewPassword" type="password" minlength="6" placeholder="Minimum 6 characters" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+        </div>
+        <p id="profSaveMsg" class="hidden text-xs text-center font-medium rounded-xl px-3 py-2"></p>
+        <div class="pt-1 flex gap-2">
+          <button type="button" id="cancelEditProfileBtn" class="flex-1 h-10 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">Back</button>
+          <button type="submit" id="saveProfileBtn" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">Save Changes ✨</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -823,7 +912,7 @@
   </div>
 
   <!-- Public Safe Link Viewer Screen (opens via ?s=<token> without login) -->
-  <div id="publicViewerScreen" class="hidden fixed inset-0 z-[80] bg-slate-950 text-white flex flex-col overflow-hidden">
+  <div id="publicViewerScreen" class="hidden fixed inset-0 z-[80] bg-slate-950 text-white flex flex-col overflow-hidden safe-top safe-bottom">
     <div class="px-4 sm:px-6 h-14 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-slate-950/95">
       <div class="flex items-center gap-2 min-w-0">
         <button id="pvCloseBtn" type="button" aria-label="Back to app" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition">
@@ -840,7 +929,7 @@
   </div>
 
   <!-- In-App Document & File Viewer Screen -->
-  <div id="docViewerScreen" class="hidden fixed inset-0 z-[85] bg-slate-950 text-white flex flex-col overflow-hidden">
+  <div id="docViewerScreen" class="hidden fixed inset-0 z-[85] bg-slate-950 text-white flex flex-col overflow-hidden safe-top safe-bottom">
     <div class="px-3 sm:px-5 h-14 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-950/95">
       <div class="flex items-center gap-2 min-w-0">
         <button id="dvCloseBtn" type="button" aria-label="Back to vault" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition">
@@ -1122,14 +1211,92 @@
         }
       });
 
-      async function onSignedIn(user) {
-        state.user = user;
-        const fullName = (user.user_metadata && user.user_metadata.full_name) || user.email.split('@')[0];
+      function getRotatingGreeting(firstName) {
+        const hour = new Date().getHours();
+        const name = firstName ? `, ${firstName}` : '';
+        const timeGreet = hour < 5 ? `Late night hustle${name} 🌙`
+          : hour < 12 ? `Good morning${name} ☀️`
+          : hour < 17 ? `Good afternoon${name} 👋`
+          : hour < 21 ? `Good evening${name} 🌆`
+          : `Hey night owl${name} 🌙`;
+        const pool = [
+          { title: timeGreet, sub: 'Your documents are locked, synced & ready 🛡️' },
+          { title: `Vault unlocked${name} 🔐`, sub: 'No raw IDs on WhatsApp today—use Safe Send ✨' },
+          { title: `Hey${name}, stay safe 🚀`, sub: '1-tap watermarks keep your originals untouchable.' },
+          { title: `Welcome back${name} ✨`, sub: 'Everything important, one tap away—zero clutter.' },
+          { title: `All systems green${name} 💚`, sub: 'Encrypted, organized & ready for instant sharing.' },
+          { title: timeGreet, sub: 'Need a quick KYC bundle? Swipe to Packs 📦' }
+        ];
+        let lastIdx = -1;
+        try { lastIdx = parseInt(localStorage.getItem('vt_last_greet') || '-1', 10); } catch (_) {}
+        let pick = Math.floor(Math.random() * pool.length);
+        if (pick === lastIdx) pick = (pick + 1) % pool.length;
+        try { localStorage.setItem('vt_last_greet', String(pick)); } catch (_) {}
+        return pool[pick];
+      }
+
+      function applyGreeting(fullName) {
+        const firstName = String(fullName || '').trim().split(/\s+/)[0] || '';
+        const g = getRotatingGreeting(firstName);
+        const h1 = document.getElementById('dynamicGreeting');
+        const sub = document.getElementById('dynamicGreetingSub');
+        if (h1) h1.textContent = g.title;
+        if (sub) sub.textContent = g.sub;
+      }
+
+      function hydrateProfileUi(user) {
+        const meta = (user && user.user_metadata) || {};
+        const fullName = meta.full_name || (user && user.email ? user.email.split('@')[0] : 'User');
+        const phone = meta.phone || '';
+        const city = meta.city || '';
+        const defaultHolder = meta.default_holder || fullName;
+
         document.getElementById('headerUserSubtitle').textContent = fullName + ' • Private vault';
         document.getElementById('accountAvatar').textContent = getInitials(fullName);
         document.getElementById('accountNameDisplay').textContent = fullName;
-        document.getElementById('accountEmailDisplay').textContent = user.email;
-        document.getElementById('newDocHolder').value = fullName;
+        document.getElementById('accountEmailDisplay').textContent = (user && user.email) || '';
+        document.getElementById('newDocHolder').value = defaultHolder;
+
+        const badges = document.getElementById('accountMetaBadges');
+        if (badges) {
+          const items = [];
+          if (phone) items.push(`<span class="font-mono text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">📱 ${escapeHtml(phone)}</span>`);
+          if (city) items.push(`<span class="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">📍 ${escapeHtml(city)}</span>`);
+          badges.innerHTML = items.join('');
+        }
+
+        const fName = document.getElementById('profFullName');
+        const fPhone = document.getElementById('profPhone');
+        const fCity = document.getElementById('profCity');
+        const fHolder = document.getElementById('profDefaultHolder');
+        const fPass = document.getElementById('profNewPassword');
+        if (fName) fName.value = fullName;
+        if (fPhone) fPhone.value = phone;
+        if (fCity) fCity.value = city;
+        if (fHolder) fHolder.value = defaultHolder;
+        if (fPass) fPass.value = '';
+      }
+
+      function setAccountTab(tab) {
+        const isEdit = tab === 'edit';
+        document.getElementById('acctOverviewPanel').classList.toggle('hidden', isEdit);
+        document.getElementById('editProfileForm').classList.toggle('hidden', !isEdit);
+        document.getElementById('acctTabOverview').className = !isEdit
+          ? 'py-1.5 rounded-lg text-xs font-bold transition bg-white text-slate-900 shadow-xs'
+          : 'py-1.5 rounded-lg text-xs font-semibold transition text-slate-500';
+        document.getElementById('acctTabEdit').className = isEdit
+          ? 'py-1.5 rounded-lg text-xs font-bold transition bg-white text-slate-900 shadow-xs'
+          : 'py-1.5 rounded-lg text-xs font-semibold transition text-slate-500';
+        const msg = document.getElementById('profSaveMsg');
+        if (msg) msg.classList.add('hidden');
+        refreshIcons();
+      }
+
+      async function onSignedIn(user) {
+        state.user = user;
+        const fullName = (user.user_metadata && user.user_metadata.full_name) || user.email.split('@')[0];
+        hydrateProfileUi(user);
+        applyGreeting(fullName);
         state.isLoadingCloud = state.docs.length === 0;
         document.getElementById('authScreen').classList.add('hidden');
         document.body.style.overflow = '';
@@ -1164,8 +1331,53 @@
       syncThemeIcons();
 
       document.getElementById('accountMenuBtn').addEventListener('click', () => {
+        if (state.user) hydrateProfileUi(state.user);
+        setAccountTab('overview');
         openModal('accountModal');
         refreshIcons();
+      });
+      document.getElementById('acctTabOverview').addEventListener('click', () => setAccountTab('overview'));
+      document.getElementById('acctTabEdit').addEventListener('click', () => setAccountTab('edit'));
+      document.getElementById('goToEditProfileBtn').addEventListener('click', () => setAccountTab('edit'));
+      document.getElementById('cancelEditProfileBtn').addEventListener('click', () => setAccountTab('overview'));
+
+      document.getElementById('editProfileForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!sb || !state.user) return;
+        const btn = document.getElementById('saveProfileBtn');
+        const msg = document.getElementById('profSaveMsg');
+        const full_name = document.getElementById('profFullName').value.trim();
+        const phone = document.getElementById('profPhone').value.trim();
+        const city = document.getElementById('profCity').value.trim();
+        const default_holder = document.getElementById('profDefaultHolder').value.trim() || full_name;
+        const newPassword = document.getElementById('profNewPassword').value;
+
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        msg.classList.add('hidden');
+        try {
+          const payload = { data: { full_name, phone, city, default_holder } };
+          if (newPassword) payload.password = newPassword;
+          const { data, error } = await sb.auth.updateUser(payload);
+          if (error) throw error;
+          if (data && data.user) {
+            state.user = data.user;
+            hydrateProfileUi(data.user);
+            applyGreeting(full_name);
+          }
+          msg.textContent = newPassword ? 'Profile & password updated ✅' : 'Profile updated ✅';
+          msg.className = 'text-xs text-center font-semibold rounded-xl px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200/70';
+          msg.classList.remove('hidden');
+          showToast('Profile saved ✨', 'success');
+          setTimeout(() => setAccountTab('overview'), 700);
+        } catch (err) {
+          msg.textContent = err.message || 'Could not update profile';
+          msg.className = 'text-xs text-center font-medium rounded-xl px-3 py-2 bg-red-50 text-red-700 border border-red-200/70';
+          msg.classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Save Changes ✨';
+        }
       });
 
       document.getElementById('signOutBtn').addEventListener('click', async () => {
@@ -1474,9 +1686,10 @@
         c.innerHTML = cats.map(cat => {
           const count = cat === 'All' ? state.docs.length : state.docs.filter(d => d.category === cat).length;
           const active = state.category === cat;
+          const catEmoji = { All: '✨', Identity: '🪪', Travel: '✈️', Vehicle: '🚗', Career: '💼' }[cat] || '📄';
           return `<button data-cat="${cat}" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 border ${
             active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-          }"><span>${cat}</span><span class="text-[10px] px-1.5 py-0.2 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}">${count}</span></button>`;
+          }"><span>${catEmoji} ${cat}</span><span class="text-[10px] px-1.5 py-0.2 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}">${count}</span></button>`;
         }).join('');
         c.querySelectorAll('.cat-pill').forEach(btn => btn.addEventListener('click', () => { state.category = btn.dataset.cat; renderDocsTab(); }));
       }
@@ -1554,7 +1767,7 @@
             <div class="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-3 shadow-sm">
               <i data-lucide="cloud-upload" class="w-7 h-7"></i>
             </div>
-            <p class="font-bold text-slate-900 text-base">Your vault is empty</p>
+            <p class="font-bold text-slate-900 text-base">Your vault is empty ✨</p>
             <p class="text-sm text-slate-500 mt-1 max-w-sm mx-auto">Upload your first JPG, PNG, or PDF. It's stored privately and synced automatically across your devices.</p>
             <button type="button" id="emptyAddBtn" class="mt-5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
               <i data-lucide="upload" class="w-4 h-4"></i><span>Upload First Document</span>
@@ -1739,7 +1952,7 @@
       function renderPacksTab() {
         const grid = document.getElementById('packsGrid');
         if (state.packs.length === 0) {
-          grid.innerHTML = `<div class="md:col-span-2 bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center"><p class="font-semibold text-slate-900">No document packs yet</p><p class="text-sm text-slate-500 mt-1">Bundle documents like Aadhaar + PAN for 1-tap safe send.</p><button id="emptyPackBtn" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Create First Pack</button></div>`;
+          grid.innerHTML = `<div class="md:col-span-2 bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center"><p class="font-semibold text-slate-900">No document packs yet 📦</p><p class="text-sm text-slate-500 mt-1">Bundle documents like Aadhaar + PAN for 1-tap safe send.</p><button id="emptyPackBtn" class="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Create First Pack</button></div>`;
           document.getElementById('emptyPackBtn').addEventListener('click', () => document.getElementById('openCreatePackBtn').click());
           return;
         }
