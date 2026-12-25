@@ -342,8 +342,149 @@
       border-radius: 0.75rem;
     }
   </style>
+
+  <style id="vt-splash-styles">
+    #vt-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #070b12;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+    html[data-theme="light"] #vt-splash {
+      background: #f4f6f9;
+      color: #0f172a;
+    }
+    #vt-splash.vt-hide {
+      opacity: 0;
+      transform: scale(1.04);
+      pointer-events: none;
+    }
+    .vt-splash-logo-wrap {
+      position: relative;
+      width: 88px;
+      height: 88px;
+      display: grid;
+      place-items: center;
+      animation: vt-splash-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .vt-splash-glow {
+      position: absolute;
+      inset: -16px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.34) 0%, rgba(16, 185, 129, 0) 70%);
+      animation: vt-splash-pulse 1.8s ease-in-out infinite;
+    }
+    .vt-splash-icon {
+      position: relative;
+      width: 78px;
+      height: 78px;
+      border-radius: 22px;
+      object-fit: cover;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(16, 185, 129, 0.28);
+    }
+    .vt-splash-title {
+      margin-top: 18px;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      opacity: 0;
+      animation: vt-splash-fade-up 0.45s ease 0.1s forwards;
+    }
+    .vt-splash-bar {
+      position: relative;
+      width: 124px;
+      height: 3px;
+      margin-top: 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    html[data-theme="light"] .vt-splash-bar {
+      background: rgba(15, 23, 42, 0.1);
+    }
+    .vt-splash-bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, transparent, #10b981, transparent);
+      animation: vt-splash-shimmer 1.15s ease-in-out infinite;
+    }
+    .vt-splash-footer {
+      position: absolute;
+      bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: rgba(148, 163, 184, 0.82);
+      opacity: 0;
+      animation: vt-splash-fade-up 0.45s ease 0.2s forwards;
+    }
+    html[data-theme="light"] .vt-splash-footer {
+      color: rgba(71, 85, 105, 0.85);
+    }
+    @keyframes vt-splash-pop {
+      from { opacity: 0; transform: scale(0.86); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes vt-splash-pulse {
+      0%, 100% { transform: scale(0.92); opacity: 0.65; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
+    @keyframes vt-splash-fade-up {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes vt-splash-shimmer {
+      from { transform: translateX(-110%); }
+      to { transform: translateX(250%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .vt-splash-glow, .vt-splash-bar::after { animation: none; }
+    }
+  </style>
 </head>
 <body class="min-h-[100dvh] flex flex-col">
+  <div id="vt-splash" role="status" aria-label="Loading VaultTap">
+    <div class="vt-splash-logo-wrap">
+      <div class="vt-splash-glow"></div>
+      <img src="./icon.png" onerror="this.onerror=null;this.src='./icon.svg';" alt="VaultTap" class="vt-splash-icon" />
+    </div>
+    <div class="vt-splash-title">VaultTap</div>
+    <div class="vt-splash-bar"></div>
+    <div class="vt-splash-footer">Securing your vault…</div>
+  </div>
+  <script>
+    (() => {
+      const start = Date.now();
+      const MIN_MS = 420;
+      const MAX_MS = 3200;
+      let hidden = false;
+      window.hideVaultTapSplash = function () {
+        if (hidden) return;
+        hidden = true;
+        const el = document.getElementById('vt-splash');
+        if (!el) return;
+        const wait = Math.max(0, MIN_MS - (Date.now() - start));
+        setTimeout(() => {
+          el.classList.add('vt-hide');
+          setTimeout(() => el.remove(), 300);
+        }, wait);
+      };
+      setTimeout(() => window.hideVaultTapSplash(), MAX_MS);
+    })();
+  </script>
+
 
   <!-- Top Navigation Bar -->
   <header class="sticky top-0 z-30 safe-top bg-white/90 backdrop-blur-md border-b border-slate-200/80">
@@ -3046,19 +3187,23 @@
 
       // Boot: Handle ?s=<token> public safe link OR normal Supabase login
       (async function boot() {
-        const params = new URLSearchParams(location.search);
-        const safeToken = params.get('s');
-        if (safeToken) {
-          await openPublicSafeLink(safeToken);
-          return;
-        }
-        switchTab('docs', { instant: true });
-        if (!sb) return showAuthScreen();
-        const { data } = await sb.auth.getSession();
-        if (data && data.session && data.session.user) {
-          await onSignedIn(data.session.user);
-        } else {
-          showAuthScreen();
+        try {
+          const params = new URLSearchParams(location.search);
+          const safeToken = params.get('s');
+          if (safeToken) {
+            await openPublicSafeLink(safeToken);
+            return;
+          }
+          switchTab('docs', { instant: true });
+          if (!sb) return showAuthScreen();
+          const { data } = await sb.auth.getSession();
+          if (data && data.session && data.session.user) {
+            await onSignedIn(data.session.user);
+          } else {
+            showAuthScreen();
+          }
+        } finally {
+          if (window.hideVaultTapSplash) window.hideVaultTapSplash();
         }
       })();
     })();
