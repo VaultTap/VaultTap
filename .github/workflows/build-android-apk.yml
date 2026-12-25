@@ -44,7 +44,7 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Configure Edge-to-Edge Full-Screen Android System Bars
+      - name: Configure True Edge-to-Edge Full-Screen Android System Bars
         run: |
           python3 - << 'EOF'
           from pathlib import Path
@@ -53,8 +53,11 @@ jobs:
           styles_path = Path("android/app/src/main/res/values/styles.xml")
           if styles_path.exists():
               xml = styles_path.read_text(encoding="utf-8")
-              extra = """        <item name="android:statusBarColor">#070b12</item>
-          <item name="android:navigationBarColor">#070b12</item>
+              extra = """        <item name="android:fitsSystemWindows">false</item>
+          <item name="android:windowTranslucentStatus">false</item>
+          <item name="android:windowTranslucentNavigation">false</item>
+          <item name="android:statusBarColor">@android:color/transparent</item>
+          <item name="android:navigationBarColor">@android:color/transparent</item>
           <item name="android:windowBackground">#070b12</item>
           <item name="android:windowLightStatusBar">false</item>
           <item name="android:windowLightNavigationBar">false</item>
@@ -64,16 +67,18 @@ jobs:
               if "android:statusBarColor" not in xml:
                   xml = xml.replace("</style>", extra + "\n    </style>", 1)
                   styles_path.write_text(xml, encoding="utf-8")
-                  print("Patched styles.xml for edge-to-edge #070b12 bars")
+                  print("Patched styles.xml for true transparent edge-to-edge")
 
-          # Patch MainActivity.java to make system bars match seamlessly
+          # Patch MainActivity.java to draw BEHIND the status bar & gesture bar
           for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
               code = ma.read_text(encoding="utf-8")
-              if "setStatusBarColor" not in code:
+              if "setDecorFitsSystemWindows" not in code:
                   imports = (
                       "import android.graphics.Color;\n"
+                      "import android.os.Build;\n"
                       "import android.os.Bundle;\n"
                       "import android.view.Window;\n"
+                      "import android.view.WindowManager;\n"
                       "import androidx.core.view.WindowCompat;\n"
                       "import androidx.core.view.WindowInsetsControllerCompat;\n"
                   )
@@ -82,8 +87,18 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   Window window = getWindow();
-                  window.setStatusBarColor(Color.parseColor("#070b12"));
-                  window.setNavigationBarColor(Color.parseColor("#070b12"));
+                  WindowCompat.setDecorFitsSystemWindows(window, false);
+                  window.setStatusBarColor(Color.TRANSPARENT);
+                  window.setNavigationBarColor(Color.TRANSPARENT);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = window.getAttributes();
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      window.setAttributes(lp);
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      window.setStatusBarContrastEnforced(false);
+                      window.setNavigationBarContrastEnforced(false);
+                  }
                   WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, window.getDecorView());
                   if (ctrl != null) {
                       ctrl.setAppearanceLightStatusBars(false);
@@ -93,7 +108,7 @@ jobs:
           """
                   code = re.sub(r"(public class MainActivity[^{]*\{)", r"\1\n" + on_create, code, count=1)
                   ma.write_text(code, encoding="utf-8")
-                  print("Patched", ma)
+                  print("Patched", ma, "for true edge-to-edge")
           EOF
 
       - name: Generate Android App Icon
@@ -147,4 +162,4 @@ jobs:
           tag_name: latest
           name: VaultTap Latest Android APK
           files: VaultTap.apk
-          make_latest: true
+          make_latest: truew
