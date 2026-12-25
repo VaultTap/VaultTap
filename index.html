@@ -102,9 +102,6 @@
 
       <!-- Actions -->
       <div class="flex items-center gap-2 shrink-0">
-        <button id="refreshCloudBtn" title="Sync from cloud" class="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
-          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-        </button>
         <button id="accountMenuBtn" title="Account & Sign Out" class="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
           <i data-lucide="user-round" class="w-4 h-4"></i>
         </button>
@@ -148,7 +145,7 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Your Document Wallet</h1>
-          <p class="text-sm text-slate-500 mt-0.5">Synced privately to your Supabase cloud. Tap <span class="font-medium text-slate-700">Safe Send</span> to watermark &amp; share cleanly.</p>
+          <p class="text-sm text-slate-500 mt-0.5">Backed up privately in your encrypted vault. Tap <span class="font-medium text-slate-700">Safe Send</span> to watermark &amp; share cleanly.</p>
         </div>
         <div class="relative w-full sm:w-72">
           <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -204,7 +201,7 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Safe Links</h1>
-          <p class="text-sm text-slate-500 mt-0.5">Generate PIN-protected, expiring share links saved to your Supabase account.</p>
+          <p class="text-sm text-slate-500 mt-0.5">Generate PIN-protected, expiring share links for safe sharing.</p>
         </div>
         <button id="quickNewLinkBtn" class="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition self-start sm:self-auto">
           <i data-lucide="shield-plus" class="w-4 h-4"></i>
@@ -390,7 +387,7 @@
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <div>
           <h2 class="font-bold text-slate-900 text-base">Upload Document to Cloud Vault</h2>
-          <p class="text-xs text-slate-500">Saved privately inside your Supabase `vault-docs` bucket.</p>
+          <p class="text-xs text-slate-500">Stored privately inside your encrypted cloud vault.</p>
         </div>
         <button data-close="addModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -498,7 +495,7 @@
     <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="accountModal"></div>
     <div class="modal-panel relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h2 class="font-bold text-slate-900 text-base">Supabase Account</h2>
+        <h2 class="font-bold text-slate-900 text-base">Your Account</h2>
         <button data-close="accountModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
@@ -513,7 +510,7 @@
         </div>
         <div class="rounded-xl bg-emerald-50 border border-emerald-200/80 px-3 py-2 text-[11px] text-emerald-800 flex items-center gap-2">
           <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
-          <span>Connected to your private Supabase vault (RLS enabled).</span>
+          <span>Private cloud backup is active and encrypted.</span>
         </div>
         <button type="button" id="signOutBtn" class="w-full h-10 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center justify-center gap-2 transition">
           <i data-lucide="log-out" class="w-4 h-4"></i>
@@ -559,7 +556,7 @@
           </button>
         </form>
         <p class="text-[10px] text-slate-400 text-center leading-snug">
-          Powered by Supabase Auth, Row-Level Security, and private Storage.
+          Private, encrypted storage scoped strictly to your account.
         </p>
       </div>
     </div>
@@ -730,7 +727,7 @@
 
       document.getElementById('authForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!sb) return showAuthMsg('Supabase SDK failed to load. Check internet connection.', true);
+        if (!sb) return showAuthMsg('Could not connect. Check your internet connection.', true);
         const email = document.getElementById('authEmail').value.trim();
         const password = document.getElementById('authPassword').value;
         const name = document.getElementById('authName').value.trim() || email.split('@')[0];
@@ -750,7 +747,7 @@
               await onSignedIn(data.user);
               showToast('Cloud vault created!', 'success');
             } else {
-              showAuthMsg('Account created! Check your email to confirm (or turn off Confirm email in Supabase → Auth → Email).', false);
+              showAuthMsg('Account created! Please check your email to confirm your address.', false);
             }
           } else {
             const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -769,7 +766,7 @@
       async function onSignedIn(user) {
         state.user = user;
         const fullName = (user.user_metadata && user.user_metadata.full_name) || user.email.split('@')[0];
-        document.getElementById('headerUserSubtitle').textContent = fullName + ' • Supabase cloud';
+        document.getElementById('headerUserSubtitle').textContent = fullName + ' • Private vault';
         document.getElementById('accountAvatar').textContent = getInitials(fullName);
         document.getElementById('accountNameDisplay').textContent = fullName;
         document.getElementById('accountEmailDisplay').textContent = user.email;
@@ -802,10 +799,19 @@
         showToast('Signed out');
       });
 
-      document.getElementById('refreshCloudBtn').addEventListener('click', async () => {
+      // Automatic background sync when returning to the app or regaining internet
+      let lastSyncAt = 0;
+      async function autoSyncIfNeeded(force = false) {
+        if (!state.user || !sb) return;
+        const now = Date.now();
+        if (!force && now - lastSyncAt < 8000) return;
+        lastSyncAt = now;
         await syncFromCloud();
-        showToast('Synced with Supabase', 'success');
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') autoSyncIfNeeded();
       });
+      window.addEventListener('online', () => autoSyncIfNeeded(true));
 
       // Cloud Sync (RLS-protected reads)
       async function syncFromCloud() {
@@ -815,7 +821,7 @@
           sb.from('packs').select('*').order('created_at', { ascending: false }),
           sb.from('safe_links').select('*').order('created_at', { ascending: false })
         ]);
-        if (dRes.error) showToast('Documents sync error: ' + dRes.error.message, 'warning');
+        if (dRes.error) showToast('Could not load documents: ' + dRes.error.message, 'warning');
         state.docs = dRes.data || [];
         state.packs = pRes.data || [];
         state.links = lRes.data || [];
@@ -948,8 +954,8 @@
             <div class="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-3 shadow-sm">
               <i data-lucide="cloud-upload" class="w-7 h-7"></i>
             </div>
-            <p class="font-bold text-slate-900 text-base">Your cloud vault is empty</p>
-            <p class="text-sm text-slate-500 mt-1 max-w-sm mx-auto">Upload your first JPG, PNG, or PDF. It's encrypted inside your private Supabase bucket and synced across devices.</p>
+            <p class="font-bold text-slate-900 text-base">Your vault is empty</p>
+            <p class="text-sm text-slate-500 mt-1 max-w-sm mx-auto">Upload your first JPG, PNG, or PDF. It's stored privately and synced automatically across your devices.</p>
             <button type="button" id="emptyAddBtn" class="mt-5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
               <i data-lucide="upload" class="w-4 h-4"></i><span>Upload First Document</span>
             </button>
@@ -1058,7 +1064,7 @@
           state.pendingFile = null;
           closeModal('addModal');
           await syncFromCloud();
-          showToast('Uploaded to Supabase vault!', 'success');
+          showToast('Saved to your vault!', 'success');
         } catch (err) {
           showToast(err.message || 'Upload failed', 'warning');
         } finally {
@@ -1380,7 +1386,7 @@
             canvas.width = 640; canvas.height = 420;
             ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 640, 420);
             ctx.fillStyle = '#64748b'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText('Loading original image from Supabase...', 320, 210); ctx.textAlign = 'left';
+            ctx.fillText('Loading original image...', 320, 210); ctx.textAlign = 'left';
           }
         } else if (singleIsPdf) {
           canvas.width = 760; canvas.height = 420;
