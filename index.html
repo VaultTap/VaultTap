@@ -647,6 +647,7 @@
         docs: [],
         packs: [],
         links: [],
+        isLoadingCloud: true,
         signedUrls: {},
         imageCache: {},
         activeTab: 'docs',
@@ -833,13 +834,16 @@
         document.getElementById('accountNameDisplay').textContent = fullName;
         document.getElementById('accountEmailDisplay').textContent = user.email;
         document.getElementById('newDocHolder').value = fullName;
+        state.isLoadingCloud = state.docs.length === 0;
         document.getElementById('authScreen').classList.add('hidden');
         document.body.style.overflow = '';
+        renderAll();
         await syncFromCloud();
       }
 
       function showAuthScreen() {
         state.user = null;
+        state.isLoadingCloud = false;
         document.getElementById('authScreen').classList.remove('hidden');
         document.body.style.overflow = 'hidden';
         refreshIcons();
@@ -878,27 +882,33 @@
       // Cloud Sync (RLS-protected reads)
       async function syncFromCloud() {
         if (!sb || !state.user) return;
-        const [dRes, pRes, lRes] = await Promise.all([
-          sb.from('documents').select('*').order('created_at', { ascending: false }),
-          sb.from('packs').select('*').order('created_at', { ascending: false }),
-          sb.from('safe_links').select('*').order('created_at', { ascending: false })
-        ]);
-        if (dRes.error) showToast('Could not load documents: ' + dRes.error.message, 'warning');
-        state.docs = dRes.data || [];
-        state.packs = pRes.data || [];
-        state.links = lRes.data || [];
+        try {
+          const [dRes, pRes, lRes] = await Promise.all([
+            sb.from('documents').select('*').order('created_at', { ascending: false }),
+            sb.from('packs').select('*').order('created_at', { ascending: false }),
+            sb.from('safe_links').select('*').order('created_at', { ascending: false })
+          ]);
+          if (dRes.error) showToast('Could not load documents: ' + dRes.error.message, 'warning');
+          state.docs = dRes.data || [];
+          state.packs = pRes.data || [];
+          state.links = lRes.data || [];
+          state.isLoadingCloud = false;
+          renderAll();
 
-        // Fetch short-lived signed URLs for private vault-docs files
-        const paths = state.docs.filter(d => d.file_path).map(d => d.file_path);
-        if (paths.length > 0) {
-          const { data: signed } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
-          if (signed) {
-            signed.forEach(item => {
-              if (item.signedUrl) state.signedUrls[item.path] = item.signedUrl;
-            });
+          // Fetch short-lived signed URLs for private vault-docs files in background
+          const paths = state.docs.filter(d => d.file_path).map(d => d.file_path);
+          if (paths.length > 0) {
+            const { data: signed } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
+            if (signed) {
+              signed.forEach(item => {
+                if (item.signedUrl) state.signedUrls[item.path] = item.signedUrl;
+              });
+              renderAll();
+            }
           }
+        } finally {
+          state.isLoadingCloud = false;
         }
-        renderAll();
       }
 
       // Navigation
@@ -1009,6 +1019,20 @@
 
         const grid = document.getElementById('docsGrid');
         const empty = document.getElementById('docsEmptyState');
+        if (state.isLoadingCloud && state.docs.length === 0) {
+          empty.classList.add('hidden');
+          grid.innerHTML = Array.from({ length: 3 }).map(() => `
+            <div class="bg-white rounded-2xl border border-slate-200/85 p-3.5 flex flex-col gap-3 animate-pulse">
+              <div class="h-36 rounded-xl bg-slate-200/80"></div>
+              <div class="h-10 rounded-xl bg-slate-100"></div>
+              <div class="flex gap-2">
+                <div class="h-9 flex-1 rounded-xl bg-slate-200/70"></div>
+                <div class="h-9 w-20 rounded-xl bg-slate-100"></div>
+              </div>
+            </div>
+          `).join('');
+          return;
+        }
         if (state.docs.length === 0) {
           grid.innerHTML = '';
           empty.classList.remove('hidden');
@@ -1280,6 +1304,10 @@
       // Safe Links Tab
       function renderLinksTab() {
         const list = document.getElementById('linksList');
+        if (state.isLoadingCloud && !state.links.length) {
+          list.innerHTML = `<div class="bg-white border border-slate-200/85 rounded-2xl p-8 text-center text-sm text-slate-400 animate-pulse">Loading safe links...</div>`;
+          return;
+        }
         if (!state.links.length) {
           list.innerHTML = `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-500">No safe links yet. Open any document → Safe Send → Safe Link.</div>`;
           return;
