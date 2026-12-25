@@ -50,6 +50,16 @@
       to { opacity: 1; transform: translateY(0); }
     }
     .chip-copy:active { transform: scale(0.96); }
+    @keyframes tabSlideLeft {
+      from { opacity: 0.45; transform: translateX(28px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes tabSlideRight {
+      from { opacity: 0.45; transform: translateX(-28px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .tab-enter-left { animation: tabSlideLeft 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+    .tab-enter-right { animation: tabSlideRight 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
     canvas#watermarkCanvas {
       width: 100%;
       height: auto;
@@ -398,11 +408,15 @@
           <div id="detailFields" class="space-y-2"></div>
         </div>
         <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <button id="detailOpenBtn" type="button" class="flex-1 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-900 text-sm font-semibold flex items-center justify-center gap-2 transition">
+            <i data-lucide="maximize-2" class="w-4 h-4"></i>
+            <span>Open</span>
+          </button>
           <button id="detailSendBtn" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition">
             <i data-lucide="send" class="w-4 h-4"></i>
             <span>Safe Send</span>
           </button>
-          <button id="detailDeleteBtn" title="Delete document" class="w-10 h-10 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition">
+          <button id="detailDeleteBtn" title="Delete document" class="w-10 h-10 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition shrink-0">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
         </div>
@@ -479,7 +493,7 @@
     <div class="modal-backdrop absolute inset-0 bg-slate-950/60 backdrop-blur-xs" data-close="createPackModal"></div>
     <div class="modal-panel relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h2 class="font-bold text-slate-900 text-base">Create Document Pack</h2>
+        <h2 id="packModalTitle" class="font-bold text-slate-900 text-base">Create Document Pack</h2>
         <button data-close="createPackModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
@@ -499,7 +513,7 @@
         </div>
         <div class="pt-2 flex gap-2">
           <button type="button" data-close="createPackModal" class="flex-1 h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
-          <button type="submit" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">Create Pack</button>
+          <button type="submit" id="packSubmitBtn" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">Create Pack</button>
         </div>
       </form>
     </div>
@@ -609,6 +623,37 @@
     <div id="pvBody" class="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-center"></div>
   </div>
 
+  <!-- In-App Document & File Viewer Screen -->
+  <div id="docViewerScreen" class="hidden fixed inset-0 z-[85] bg-slate-950 text-white flex flex-col overflow-hidden">
+    <div class="px-3 sm:px-5 h-14 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 bg-slate-950/95">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="dvCloseBtn" type="button" aria-label="Back to vault" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition">
+          <i data-lucide="arrow-left" class="w-4 h-4 text-white"></i>
+        </button>
+        <div class="min-w-0">
+          <p class="font-bold text-sm truncate leading-tight" id="dvHeaderTitle">Document</p>
+          <p class="text-[11px] text-slate-400 truncate leading-tight" id="dvHeaderSub">In-app preview</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div id="dvZoomControls" class="hidden items-center gap-1 bg-white/10 rounded-xl p-0.5">
+          <button id="dvZoomOutBtn" type="button" aria-label="Zoom out" class="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center text-white">
+            <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="dvZoomResetBtn" type="button" class="px-1.5 h-7 rounded-lg hover:bg-white/15 text-[11px] font-mono font-semibold text-white">100%</button>
+          <button id="dvZoomInBtn" type="button" aria-label="Zoom in" class="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center text-white">
+            <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <button id="dvSendBtn" type="button" class="h-9 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition shrink-0">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Safe Send</span>
+        </button>
+      </div>
+    </div>
+    <div id="dvBody" class="flex-1 overflow-auto p-3 sm:p-6 pb-12 flex flex-col items-center justify-start gap-4"></div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-sm"></div>
 
@@ -659,6 +704,9 @@
         exportQuality: 85,
         pdfFirstPageImg: null,
         detailDocId: null,
+        editingPackId: null,
+        viewerDocId: null,
+        viewerZoom: 1,
         redactBoxes: [],
         pendingFile: null
       };
@@ -746,7 +794,8 @@
 
       function closeModal(id) {
         document.getElementById(id).classList.add('hidden');
-        const anyOpen = Array.from(document.querySelectorAll('[id$="Modal"], #authScreen')).some(el => !el.classList.contains('hidden'));
+        if (id === 'createPackModal') state.editingPackId = null;
+        const anyOpen = Array.from(document.querySelectorAll('[id$="Modal"], #authScreen, #publicViewerScreen, #docViewerScreen')).some(el => !el.classList.contains('hidden'));
         if (!anyOpen) document.body.style.overflow = '';
       }
 
@@ -911,11 +960,20 @@
         }
       }
 
-      // Navigation
-      function switchTab(tab) {
+      // Navigation + Touch Swipe between all 4 tabs
+      const TAB_ORDER = ['docs', 'packs', 'expiry', 'links'];
+      function switchTab(tab, swipeDir = null) {
+        if (!TAB_ORDER.includes(tab)) return;
         state.activeTab = tab;
-        ['docs', 'packs', 'expiry', 'links'].forEach(t => {
-          document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+        TAB_ORDER.forEach(t => {
+          const el = document.getElementById('tab-' + t);
+          el.classList.remove('tab-enter-left', 'tab-enter-right');
+          const active = t === tab;
+          el.classList.toggle('hidden', !active);
+          if (active && swipeDir) {
+            void el.offsetWidth;
+            el.classList.add(swipeDir === 'left' ? 'tab-enter-left' : 'tab-enter-right');
+          }
         });
         document.querySelectorAll('.nav-tab').forEach(btn => {
           const active = btn.dataset.tab === tab;
@@ -933,6 +991,51 @@
       }
       document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
       document.getElementById('goToExpiryBtn').addEventListener('click', () => switchTab('expiry'));
+
+      // Swipe left/right on main area to switch between Docs, Packs, Expiry, and Safe Links
+      (function initTabSwipe() {
+        const mainEl = document.querySelector('main');
+        if (!mainEl) return;
+        let startX = 0, startY = 0, startTime = 0, tracking = false;
+
+        function hasOverlayOpen() {
+          return Array.from(document.querySelectorAll('[id$="Modal"], #authScreen, #publicViewerScreen, #docViewerScreen'))
+            .some(el => !el.classList.contains('hidden'));
+        }
+
+        mainEl.addEventListener('touchstart', (e) => {
+          if (e.touches.length !== 1 || hasOverlayOpen()) { tracking = false; return; }
+          const target = e.target;
+          if (target && target.closest('#categoryFilters, input, textarea, select, canvas')) {
+            tracking = false;
+            return;
+          }
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          startTime = Date.now();
+          tracking = true;
+        }, { passive: true });
+
+        mainEl.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+
+        mainEl.addEventListener('touchend', (e) => {
+          if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+          tracking = false;
+          if (hasOverlayOpen()) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          const dt = Date.now() - startTime;
+          if (dt > 700 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+          const idx = TAB_ORDER.indexOf(state.activeTab);
+          if (dx < 0 && idx < TAB_ORDER.length - 1) {
+            switchTab(TAB_ORDER[idx + 1], 'left');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (dx > 0 && idx > 0) {
+            switchTab(TAB_ORDER[idx - 1], 'right');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }, { passive: true });
+      })();
 
       function renderBadges() {
         const attention = state.docs.filter(d => { const days = daysUntil(d.expiry); return days !== null && days <= 90; });
@@ -1072,17 +1175,21 @@
               <div class="shrink-0">${getStatusPill(doc)}</div>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" data-detail="${doc.id}" class="flex-1 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5">
-                <i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Details</span>
+              <button type="button" data-open-doc="${doc.id}" class="flex-1 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i><span>Open</span>
               </button>
-              <button type="button" data-send-doc="${doc.id}" class="flex-1 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs">
+              <button type="button" data-send-doc="${doc.id}" class="flex-1 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition">
                 <i data-lucide="send" class="w-3.5 h-3.5"></i><span>Safe Send</span>
+              </button>
+              <button type="button" data-detail="${doc.id}" title="Details & ID fields" aria-label="Details" class="w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 flex items-center justify-center shrink-0 transition">
+                <i data-lucide="info" class="w-4 h-4"></i>
               </button>
             </div>
           </article>
         `).join('');
 
         grid.querySelectorAll('[data-copy-val]').forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); if (btn.dataset.copyVal) copyText(btn.dataset.copyVal, 'ID number'); }));
+        grid.querySelectorAll('[data-open-doc]').forEach(btn => btn.addEventListener('click', () => openDocViewer(btn.dataset.openDoc)));
         grid.querySelectorAll('[data-detail]').forEach(el => el.addEventListener('click', () => openDetailModal(el.dataset.detail)));
         grid.querySelectorAll('[data-send-doc]').forEach(btn => btn.addEventListener('click', () => {
           const doc = state.docs.find(d => d.id === btn.dataset.sendDoc);
@@ -1167,6 +1274,10 @@
         document.getElementById('detailTitle').textContent = doc.title;
         document.getElementById('detailIssuer').textContent = `${doc.issuer || doc.category} • ${doc.file_size || 'Cloud'}`;
         document.getElementById('detailVisual').innerHTML = renderMiniCard(doc);
+        const detailOpenBtn = document.getElementById('detailOpenBtn');
+        if (detailOpenBtn) {
+          detailOpenBtn.querySelector('span').textContent = doc.file_path ? (doc.file_type === 'application/pdf' ? 'Open PDF' : 'Open File') : 'Preview';
+        }
         const fields = [
           { label: 'ID / Number', value: doc.doc_number || '—' },
           { label: 'Holder', value: doc.holder || '—' },
@@ -1185,6 +1296,12 @@
         openModal('detailModal');
         refreshIcons();
       }
+
+      document.getElementById('detailOpenBtn').addEventListener('click', () => {
+        const docId = state.detailDocId;
+        closeModal('detailModal');
+        if (docId) openDocViewer(docId);
+      });
 
       document.getElementById('detailSendBtn').addEventListener('click', () => {
         const doc = state.docs.find(d => d.id === state.detailDocId);
@@ -1224,7 +1341,10 @@
                   <h3 class="font-bold text-slate-900 text-base">${escapeHtml(pack.name)}</h3>
                   <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(pack.description || 'Reusable document bundle')}</p>
                 </div>
-                <button type="button" data-del-pack="${pack.id}" class="text-slate-400 hover:text-red-500 p-1"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" data-edit-pack="${pack.id}" title="Edit pack" aria-label="Edit pack" class="text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg p-1.5 transition"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                  <button type="button" data-del-pack="${pack.id}" title="Delete pack" aria-label="Delete pack" class="text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg p-1.5 transition"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
               </div>
               <div class="flex flex-wrap gap-1.5">
                 ${validDocs.map(d => `<span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium">${escapeHtml(d.title)}</span>`).join('')}
@@ -1242,6 +1362,9 @@
           const p = state.packs.find(x => x.id === btn.dataset.sendPack);
           if (p) openSendStudio((p.doc_ids || []).filter(id => state.docs.some(d => d.id === id)), p.name);
         }));
+        grid.querySelectorAll('[data-edit-pack]').forEach(btn => btn.addEventListener('click', () => {
+          openPackModal(btn.dataset.editPack);
+        }));
         grid.querySelectorAll('[data-del-pack]').forEach(btn => btn.addEventListener('click', async () => {
           await sb.from('packs').delete().eq('id', btn.dataset.delPack);
           await syncFromCloud();
@@ -1250,28 +1373,51 @@
         refreshIcons();
       }
 
-      document.getElementById('openCreatePackBtn').addEventListener('click', () => {
+      function openPackModal(editPackId = null) {
+        state.editingPackId = editPackId;
+        const existing = editPackId ? state.packs.find(p => p.id === editPackId) : null;
+        const selectedIds = new Set(existing ? (existing.doc_ids || []) : []);
+        document.getElementById('packModalTitle').textContent = existing ? 'Edit Document Pack' : 'Create Document Pack';
+        document.getElementById('packSubmitBtn').textContent = existing ? 'Save Changes' : 'Create Pack';
+        document.getElementById('newPackName').value = existing ? (existing.name || '') : '';
+        document.getElementById('newPackDesc').value = existing ? (existing.description || '') : '';
         document.getElementById('packDocCheckboxes').innerHTML = state.docs.length
-          ? state.docs.map(d => `<label class="flex items-center gap-2.5 p-2 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"><input type="checkbox" value="${d.id}" class="pack-doc-cb w-4 h-4 rounded accent-slate-900" /><span class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(d.title)}</span></label>`).join('')
+          ? state.docs.map(d => `<label class="flex items-center gap-2.5 p-2 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"><input type="checkbox" value="${d.id}" ${selectedIds.has(d.id) ? 'checked' : ''} class="pack-doc-cb w-4 h-4 rounded accent-slate-900" /><span class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(d.title)}</span></label>`).join('')
           : `<p class="text-xs text-slate-500 py-2">Upload a document first.</p>`;
         openModal('createPackModal');
-      });
+        refreshIcons();
+      }
+
+      document.getElementById('openCreatePackBtn').addEventListener('click', () => openPackModal(null));
 
       document.getElementById('createPackForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const checked = Array.from(document.querySelectorAll('.pack-doc-cb:checked')).map(cb => cb.value);
         if (!checked.length) return showToast('Select at least one document', 'warning');
-        const { error } = await sb.from('packs').insert({
-          user_id: state.user.id,
-          name: document.getElementById('newPackName').value.trim(),
-          description: document.getElementById('newPackDesc').value.trim(),
-          doc_ids: checked
-        });
-        if (error) return showToast(error.message, 'warning');
-        e.target.reset();
-        closeModal('createPackModal');
-        await syncFromCloud();
-        showToast('Pack saved to cloud!', 'success');
+        const name = document.getElementById('newPackName').value.trim();
+        const description = document.getElementById('newPackDesc').value.trim();
+        const submitBtn = document.getElementById('packSubmitBtn');
+        const wasEditing = Boolean(state.editingPackId);
+        submitBtn.disabled = true;
+        submitBtn.textContent = wasEditing ? 'Saving...' : 'Creating...';
+        try {
+          let error;
+          if (state.editingPackId) {
+            ({ error } = await sb.from('packs').update({ name, description, doc_ids: checked }).eq('id', state.editingPackId));
+          } else {
+            ({ error } = await sb.from('packs').insert({ user_id: state.user.id, name, description, doc_ids: checked }));
+          }
+          if (error) throw error;
+          e.target.reset();
+          closeModal('createPackModal');
+          await syncFromCloud();
+          showToast(wasEditing ? 'Pack updated!' : 'Pack saved to cloud!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Could not save pack', 'warning');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = state.editingPackId ? 'Save Changes' : 'Create Pack';
+        }
       });
 
       // Expiry Radar
@@ -1823,6 +1969,181 @@
         renderLinksTab();
       }
 
+      // Shared PDF multi-page inline renderer (works cleanly on Android APK WebView & mobile browsers)
+      async function renderPdfPagesInto(container, url, watermarkStamp = '') {
+        if (!window.pdfjsLib) {
+          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-slate-300">Inline PDF preview library unavailable.</p><a href="${url}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open PDF</a></div>`;
+          return;
+        }
+        try {
+          const pdf = await window.pdfjsLib.getDocument({ url }).promise;
+          container.innerHTML = '';
+          const meta = document.createElement('div');
+          meta.className = 'w-full max-w-3xl shrink-0 flex items-center justify-between text-[11px] text-slate-400 px-1';
+          meta.textContent = `${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''}`;
+          container.appendChild(meta);
+
+          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+            const page = await pdf.getPage(pageNum);
+            const vp = page.getViewport({ scale: 1.7 });
+            const wrap = document.createElement('div');
+            wrap.className = 'relative w-full max-w-3xl shrink-0 rounded-xl overflow-hidden bg-white shadow-2xl border border-white/10 select-none';
+            if (watermarkStamp) wrap.setAttribute('oncontextmenu', 'return false');
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(vp.width);
+            canvas.height = Math.round(vp.height);
+            canvas.className = 'w-full h-auto block';
+            wrap.appendChild(canvas);
+            if (watermarkStamp) {
+              const overlay = document.createElement('div');
+              overlay.className = 'pointer-events-none absolute inset-0 flex flex-col justify-around overflow-hidden opacity-35 -rotate-12 scale-125';
+              overlay.innerHTML = `<div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${watermarkStamp} &bull; ${watermarkStamp}</div>`.repeat(3);
+              wrap.appendChild(overlay);
+            }
+            const pageBadge = document.createElement('span');
+            pageBadge.className = 'absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-slate-900/75 text-white text-[10px] font-mono';
+            pageBadge.textContent = `${pageNum}/${pdf.numPages}`;
+            wrap.appendChild(pageBadge);
+            container.appendChild(wrap);
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+          }
+        } catch (err) {
+          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-red-300">Could not render PDF inline.</p><a href="${url}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Externally</a></div>`;
+        }
+      }
+
+      // In-App Document & File Viewer
+      let dvHistoryPushed = false;
+
+      function applyViewerZoom() {
+        const img = document.getElementById('dvZoomTarget');
+        const label = document.getElementById('dvZoomResetBtn');
+        if (label) label.textContent = Math.round(state.viewerZoom * 100) + '%';
+        if (img) {
+          img.style.width = `${Math.round(state.viewerZoom * 100)}%`;
+          img.style.maxWidth = state.viewerZoom > 1 ? 'none' : '100%';
+        }
+      }
+
+      function closeDocViewer() {
+        const screen = document.getElementById('docViewerScreen');
+        screen.classList.add('hidden');
+        state.viewerDocId = null;
+        state.viewerZoom = 1;
+        dvHistoryPushed = false;
+        const anyOpen = Array.from(document.querySelectorAll('[id$="Modal"], #authScreen, #publicViewerScreen')).some(el => !el.classList.contains('hidden'));
+        if (!anyOpen) document.body.style.overflow = '';
+      }
+
+      document.getElementById('dvCloseBtn').addEventListener('click', () => {
+        if (dvHistoryPushed) history.back();
+        else closeDocViewer();
+      });
+
+      document.getElementById('dvSendBtn').addEventListener('click', () => {
+        const doc = state.docs.find(d => d.id === state.viewerDocId);
+        if (!doc) return;
+        closeDocViewer();
+        openSendStudio([doc.id], doc.title);
+      });
+
+      document.getElementById('dvZoomInBtn').addEventListener('click', () => {
+        state.viewerZoom = Math.min(3, Math.round((state.viewerZoom + 0.25) * 100) / 100);
+        applyViewerZoom();
+      });
+      document.getElementById('dvZoomOutBtn').addEventListener('click', () => {
+        state.viewerZoom = Math.max(1, Math.round((state.viewerZoom - 0.25) * 100) / 100);
+        applyViewerZoom();
+      });
+      document.getElementById('dvZoomResetBtn').addEventListener('click', () => {
+        state.viewerZoom = 1;
+        applyViewerZoom();
+      });
+
+      async function openDocViewer(docId) {
+        const doc = state.docs.find(d => d.id === docId);
+        if (!doc) return;
+        const screen = document.getElementById('docViewerScreen');
+        const body = document.getElementById('dvBody');
+        const zoomControls = document.getElementById('dvZoomControls');
+        const wasHidden = screen.classList.contains('hidden');
+        state.viewerDocId = docId;
+        state.viewerZoom = 1;
+        if (wasHidden && !dvHistoryPushed) {
+          try {
+            history.pushState({ vtDocViewer: true }, '');
+            dvHistoryPushed = true;
+          } catch (_) {}
+        }
+        document.getElementById('dvHeaderTitle').textContent = doc.title;
+        document.getElementById('dvHeaderSub').textContent = `${doc.issuer || doc.category} • ${doc.file_size || 'Card'}`;
+        zoomControls.classList.add('hidden');
+        zoomControls.classList.remove('flex');
+        screen.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        body.innerHTML = `<div class="py-16 text-sm text-slate-400">Opening document...</div>`;
+        refreshIcons();
+
+        let url = doc.file_path ? state.signedUrls[doc.file_path] : null;
+        if (doc.file_path && !url && sb) {
+          try {
+            const { data: signed } = await sb.storage.from(BUCKET).createSignedUrl(doc.file_path, 3600);
+            if (signed && signed.signedUrl) {
+              url = signed.signedUrl;
+              state.signedUrls[doc.file_path] = url;
+            }
+          } catch (_) {}
+        }
+
+        const isPdf = doc.file_type === 'application/pdf';
+        const isImg = doc.file_type && doc.file_type.startsWith('image/');
+
+        if (url && isPdf) {
+          body.innerHTML = `<div id="dvPdfWrap" class="w-full flex flex-col items-center gap-4"><div class="py-12 text-sm text-slate-400">Rendering PDF pages...</div></div>`;
+          await renderPdfPagesInto(document.getElementById('dvPdfWrap'), url);
+          return;
+        }
+
+        if (url && isImg) {
+          zoomControls.classList.remove('hidden');
+          zoomControls.classList.add('flex');
+          body.innerHTML = `
+            <div class="w-full max-w-3xl shrink-0 flex flex-col items-center">
+              <div class="w-full overflow-auto rounded-2xl border border-white/10 bg-slate-900 shadow-2xl">
+                <img id="dvZoomTarget" src="${url}" alt="${escapeHtml(doc.title)}" class="w-full h-auto block mx-auto transition-[width] duration-150" />
+              </div>
+              <p class="mt-3 text-[11px] text-slate-400 text-center">Original encrypted copy &bull; Tap + / &minus; to zoom</p>
+            </div>`;
+          applyViewerZoom();
+          return;
+        }
+
+        // Metadata-only card preview inside the app
+        const fields = [
+          { label: 'ID / Number', value: doc.doc_number || '—' },
+          { label: 'Holder', value: doc.holder || '—' },
+          { label: 'Expiry', value: doc.expiry ? formatDate(doc.expiry) : 'No expiry' }
+        ];
+        body.innerHTML = `
+          <div class="w-full max-w-md shrink-0 space-y-4 py-4">
+            ${renderMiniCard(doc)}
+            <div class="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2.5">
+              ${fields.map(f => `
+                <button type="button" data-dv-copy="${escapeHtml(f.value)}" class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-left transition">
+                  <div class="min-w-0">
+                    <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">${f.label}</span>
+                    <span class="block text-sm font-mono font-semibold text-white truncate">${escapeHtml(f.value)}</span>
+                  </div>
+                  <i data-lucide="copy" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+                </button>
+              `).join('')}
+            </div>
+            <p class="text-[11px] text-slate-400 text-center">${doc.file_path ? 'Could not load the attached file right now.' : 'No file attached to this card yet.'}</p>
+          </div>`;
+        body.querySelectorAll('[data-dv-copy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.dvCopy, 'field')));
+        refreshIcons();
+      }
+
       // Public Safe Link Viewer (?s=<token>)
       let pvInApp = false;
       let pvHistoryPushed = false;
@@ -1847,6 +2168,11 @@
       });
 
       window.addEventListener('popstate', () => {
+        const dvScreen = document.getElementById('docViewerScreen');
+        if (dvScreen && !dvScreen.classList.contains('hidden')) {
+          closeDocViewer();
+          return;
+        }
         const screen = document.getElementById('publicViewerScreen');
         if (pvInApp && screen && !screen.classList.contains('hidden')) {
           closePublicSafeLink();
@@ -1907,10 +2233,11 @@
           const docsHtml = (data.docs || []).map(d => {
             if (d.file_type === 'application/pdf') {
               return `
-                <div class="w-full max-w-2xl shrink-0 bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3">
-                  <p class="font-bold text-base">${escapeHtml(d.title)}</p>
-                  <p class="text-xs text-slate-400">Watermarked purpose: ${stamp}</p>
-                  <a href="${d.url}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-5 h-10 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Temporary PDF</a>
+                <div class="w-full max-w-3xl shrink-0 space-y-2">
+                  <p class="font-bold text-sm text-center text-white/90">${escapeHtml(d.title)}</p>
+                  <div class="pv-pdf-mount w-full flex flex-col items-center gap-4" data-pdf-url="${d.url}" data-pdf-stamp="${stamp}">
+                    <div class="py-8 text-xs text-slate-400">Loading PDF preview...</div>
+                  </div>
                 </div>`;
             }
             return `
@@ -1931,6 +2258,9 @@
             </div>
             ${docsHtml || '<p class="text-sm text-slate-400">No files attached to this link.</p>'}
           `;
+          body.querySelectorAll('.pv-pdf-mount').forEach(el => {
+            renderPdfPagesInto(el, el.dataset.pdfUrl, el.dataset.pdfStamp);
+          });
         } catch (err) {
           body.innerHTML = `
             <div class="max-w-sm bg-white/5 border border-white/10 rounded-3xl p-6 text-center space-y-3">
