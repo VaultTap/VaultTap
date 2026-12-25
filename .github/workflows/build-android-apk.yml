@@ -44,6 +44,58 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Configure Edge-to-Edge Full-Screen Android System Bars
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          import re
+
+          styles_path = Path("android/app/src/main/res/values/styles.xml")
+          if styles_path.exists():
+              xml = styles_path.read_text(encoding="utf-8")
+              extra = """        <item name="android:statusBarColor">#070b12</item>
+          <item name="android:navigationBarColor">#070b12</item>
+          <item name="android:windowBackground">#070b12</item>
+          <item name="android:windowLightStatusBar">false</item>
+          <item name="android:windowLightNavigationBar">false</item>
+          <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+          <item name="android:enforceStatusBarContrast">false</item>
+          <item name="android:enforceNavigationBarContrast">false</item>"""
+              if "android:statusBarColor" not in xml:
+                  xml = xml.replace("</style>", extra + "\n    </style>", 1)
+                  styles_path.write_text(xml, encoding="utf-8")
+                  print("Patched styles.xml for edge-to-edge #070b12 bars")
+
+          # Patch MainActivity.java to make system bars match seamlessly
+          for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
+              code = ma.read_text(encoding="utf-8")
+              if "setStatusBarColor" not in code:
+                  imports = (
+                      "import android.graphics.Color;\n"
+                      "import android.os.Bundle;\n"
+                      "import android.view.Window;\n"
+                      "import androidx.core.view.WindowCompat;\n"
+                      "import androidx.core.view.WindowInsetsControllerCompat;\n"
+                  )
+                  code = code.replace("public class MainActivity", imports + "\npublic class MainActivity", 1)
+                  on_create = """    @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  Window window = getWindow();
+                  window.setStatusBarColor(Color.parseColor("#070b12"));
+                  window.setNavigationBarColor(Color.parseColor("#070b12"));
+                  WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, window.getDecorView());
+                  if (ctrl != null) {
+                      ctrl.setAppearanceLightStatusBars(false);
+                      ctrl.setAppearanceLightNavigationBars(false);
+                  }
+              }
+          """
+                  code = re.sub(r"(public class MainActivity[^{]*\{)", r"\1\n" + on_create, code, count=1)
+                  ma.write_text(code, encoding="utf-8")
+                  print("Patched", ma)
+          EOF
+
       - name: Generate Android App Icon
         run: |
           ICON=$(ls icon.png Icon.png ICON.PNG 2>/dev/null | head -n1)
