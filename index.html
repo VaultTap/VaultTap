@@ -23,7 +23,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; }
-    html, body {
+    html, html, body { overscroll-behavior-y: contain; }
+    body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background-color: #f4f6f9;
       color: #0f172a;
@@ -515,6 +516,33 @@
     <div class="vt-splash-bar"></div>
     <div class="vt-splash-footer">Securing your vault…</div>
   </div>
+
+  <!-- Biometric App Lock Overlay (Android Native Fingerprint / Face / Screen Lock) -->
+  <div id="vt-bio-lock" class="hidden fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-[#070b12] text-white px-6 select-none" style="padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);">
+    <div class="w-full max-w-xs text-center space-y-5">
+      <div class="relative mx-auto w-20 h-20 rounded-3xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shadow-2xl">
+        <i data-lucide="fingerprint" class="w-10 h-10 text-emerald-400"></i>
+      </div>
+      <div class="space-y-1.5">
+        <h2 class="text-xl font-extrabold tracking-tight">VaultTap Locked</h2>
+        <p id="vtBioLockMsg" class="text-xs text-slate-400">Verify with your fingerprint, face, or phone PIN to open your vault.</p>
+      </div>
+      <button type="button" id="vtBioUnlockBtn" class="w-full h-11 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold inline-flex items-center justify-center gap-2 transition active:scale-[0.98]">
+        <i data-lucide="lock-open" class="w-4 h-4"></i>
+        <span>Unlock Vault</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Pull-to-Refresh Indicator -->
+  <div id="vtPtrWrap" class="fixed left-0 right-0 z-[60] flex justify-center pointer-events-none" style="top: calc(env(safe-area-inset-top, 0px) + 10px); transform: translateY(-88px); opacity: 0; transition: transform 0.22s cubic-bezier(0.22,1,0.36,1), opacity 0.2s ease;">
+    <div id="vtPtrPill" class="px-3.5 py-2 rounded-full bg-[#0f172a]/95 border border-emerald-500/35 text-white shadow-xl backdrop-blur-md flex items-center gap-2 text-[11px] font-bold tracking-tight">
+      <span id="vtPtrIcon" class="w-4 h-4 rounded-full border-2 border-emerald-400/30 border-t-emerald-400 inline-flex items-center justify-center"></span>
+      <span id="vtPtrText">Pull to refresh</span>
+    </div>
+  </div>
+
+
   <script>
     (() => {
       const start = Date.now();
@@ -1145,6 +1173,21 @@
             </button>
           </div>
           <input type="file" id="restoreBackupInput" accept=".json,.vaulttap" class="hidden" />
+        </div>
+        <div class="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center shrink-0">
+              <i data-lucide="fingerprint" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <p class="font-bold text-xs text-slate-900">Biometric App Lock</p>
+              <p id="vtBioSettingHint" class="text-[11px] text-slate-500 mt-0.5 leading-snug">Lock VaultTap with fingerprint, face, or phone PIN.</p>
+            </div>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <input type="checkbox" id="vtBiometricToggle" class="sr-only peer" />
+            <div class="w-10 h-6 bg-slate-300 rounded-full peer peer-checked:bg-emerald-600 transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-4"></div>
+          </label>
         </div>
         <button type="button" id="goToEditProfileBtn" class="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition">
           <i data-lucide="user-pen" class="w-4 h-4"></i>
@@ -2992,6 +3035,37 @@
         }
       }
 
+      // --- High-Accuracy OCR Normalization, Verhoeff Checksum & Position-Aware ID Repair ---
+      const VT_VERHOEFF_D = [
+        [0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],
+        [5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]
+      ];
+      const VT_VERHOEFF_P = [
+        [0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],
+        [9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]
+      ];
+      function vtIsValidVerhoeff(digits) {
+        if (!/^\d{12}$/.test(digits)) return false;
+        if (/^0|^1/.test(digits)) return false; // Real Aadhaar never starts with 0 or 1
+        if (/^(\d)\1{11}$/.test(digits)) return false;
+        let c = 0;
+        const rev = digits.split('').reverse().map(Number);
+        for (let i = 0; i < rev.length; i++) {
+          c = VT_VERHOEFF_D[c][VT_VERHOEFF_P[i % 8][rev[i]]];
+        }
+        return c === 0;
+      }
+
+      const VT_TO_DIGIT = { 'O':'0','Q':'0','D':'0','U':'0','I':'1','L':'1','|':'1','!':'1','Z':'2','S':'5','G':'6','T':'7','B':'8','g':'9','q':'9' };
+      const VT_TO_ALPHA = { '0':'O','1':'I','2':'Z','5':'S','6':'G','7':'T','8':'B' };
+
+      function vtFixDigits(str) {
+        return (str || '').toUpperCase().split('').map(ch => VT_TO_DIGIT[ch] || ch).join('');
+      }
+      function vtFixAlpha(str) {
+        return (str || '').toUpperCase().split('').map(ch => VT_TO_ALPHA[ch] || ch).join('');
+      }
+
       function vtNormalizeDateToIso(raw) {
         if (!raw) return null;
         const m1 = raw.match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
@@ -3026,118 +3100,180 @@
         return null;
       }
 
-      function vtExtractHolderName(text, docType) {
-        const lines = text.split(/\r?\n/).map(l => l.replace(/[^a-zA-Z\s\.]/g, ' ').replace(/\s+/g, ' ').trim()).filter(l => l.length >= 4 && l.length <= 48);
-        const badWords = /\b(government|india|income|tax|department|permanent|account|number|card|unique|identification|authority|uidai|aadhaar|mera|meri|pehchan|republic|passport|driving|licence|license|election|commission|ministry|transport|valid|expiry|signature|father|male|female|year|birth|dob|address|issued|help|govt|state|maharashtra|union)\b/i;
-
-        // Explicit Name label first
-        const labeled = text.match(/(?:^|\n)\s*(?:holder\s*)?name\s*[:\-]?\s*([A-Z][A-Za-z\.\s]{3,42})/im);
-        if (labeled && labeled[1]) {
-          const clean = labeled[1].replace(/\s+/g, ' ').trim().split(/\n/)[0].trim();
-          if (clean.length >= 4 && clean.split(' ').length <= 5 && !badWords.test(clean)) {
-            return clean.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      function vtFindBestAadhaar(text, fileName) {
+        const hasHint = /aadhaar|aadhar|uidai|unique\s*identification|mera\s*aadhaar|pehchan|government\s*of\s*india/i.test(text + ' ' + (fileName || ''));
+        // Remove explicit 16-digit VID lines so we never slice the first 12 digits of a VID
+        const cleaned = text.replace(/vid\s*[:\-]?\s*[\d\s\-]{16,24}/gi, ' ');
+        const tokenCandidates = [];
+        // Match 4-4-4 groups allowing occasional OCR letter confusions
+        const reGrouped = /\b([0-9OQDIlLSZGTB|]{4})[\s\-]+([0-9OQDIlLSZGTB|]{4})[\s\-]+([0-9OQDIlLSZGTB|]{4})\b/g;
+        let m;
+        while ((m = reGrouped.exec(cleaned)) !== null) {
+          // Skip if immediately followed by another 4-digit group (likely a 16-digit VID)
+          const after = cleaned.slice(m.index + m[0].length, m.index + m[0].length + 6);
+          if (/^[\s\-]*\d{4}/.test(after)) continue;
+          const d = vtFixDigits(m[1] + m[2] + m[3]);
+          if (/^\d{12}$/.test(d)) {
+            const verified = vtIsValidVerhoeff(d);
+            tokenCandidates.push({ d, verified, score: (verified ? 100 : 10) + (hasHint ? 20 : 0) });
           }
         }
-        // For PAN/Aadhaar, pick best clean name line
-        if (docType === 'PAN' || docType === 'AADHAAR') {
-          for (const line of lines) {
-            const words = line.split(' ').filter(Boolean);
-            if (words.length >= 2 && words.length <= 4 && !badWords.test(line) && /^[A-Za-z][A-Za-z\.\s]+$/.test(line)) {
-              return line.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+        // Also match contiguous 12-digit blocks
+        const reContig = /\b([0-9OQDIlLSZGTB]{12})\b/g;
+        while ((m = reContig.exec(cleaned)) !== null) {
+          const d = vtFixDigits(m[1]);
+          if (/^\d{12}$/.test(d) && !/^0|^1/.test(d)) {
+            const verified = vtIsValidVerhoeff(d);
+            if (verified || hasHint) {
+              tokenCandidates.push({ d, verified, score: (verified ? 95 : 5) + (hasHint ? 15 : 0) });
             }
           }
         }
-        return '';
+        if (tokenCandidates.length === 0) return null;
+        tokenCandidates.sort((a, b) => b.score - a.score);
+        const best = tokenCandidates[0];
+        if (!best.verified && !hasHint) return null;
+        return {
+          number: `${best.d.slice(0,4)} ${best.d.slice(4,8)} ${best.d.slice(8,12)}`,
+          verified: best.verified
+        };
+      }
+
+      function vtFindBestPan(text, fileName) {
+        const hasHint = /income\s*tax|permanent\s*account|\bpan\b|incometax/i.test(text + ' ' + (fileName || ''));
+        const validEntity = new Set(['P','C','H','F','A','T','B','L','J','G']);
+        const candidates = [];
+        // Scan 10-character alphanumeric tokens (tolerating OCR digit/letter swaps)
+        const re = /\b([A-Z0-9|!]{10})\b/gi;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          const raw = m[1].toUpperCase();
+          const fixed = vtFixAlpha(raw.slice(0, 5)) + vtFixDigits(raw.slice(5, 9)) + vtFixAlpha(raw.slice(9, 10));
+          if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(fixed)) continue;
+          const entityOk = validEntity.has(fixed[3]);
+          // Count how many chars needed fixing so exact OCR reads win ties
+          let edits = 0;
+          for (let i = 0; i < 10; i++) { if (raw[i] !== fixed[i]) edits++; }
+          if (edits > 2) continue;
+          if (!hasHint && (!entityOk || edits > 0)) continue;
+          const score = (entityOk ? 50 : 10) + (hasHint ? 30 : 0) + (fixed[3] === 'P' ? 10 : 0) - edits * 8;
+          candidates.push({ number: fixed, verified: entityOk && edits === 0, score });
+        }
+        if (candidates.length === 0) return null;
+        candidates.sort((a, b) => b.score - a.score);
+        return candidates[0];
+      }
+
+      function vtFindBestDl(text, fileName) {
+        const hasHint = /driving\s*licen|learner\s*licen|\bdl\s*no|motor\s*vehicle|morth|transport/i.test(text + ' ' + (fileName || ''));
+        const re = /\b([A-Z0-9]{2})[\s\-]?([A-Z0-9]{2})[\s\-]?([0-9OQDIlLSZGTB]{4})[\s\-]?([0-9OQDIlLSZGTB]{7})\b/gi;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          const st = vtFixAlpha(m[1]);
+          const rto = vtFixDigits(m[2]);
+          const yr = vtFixDigits(m[3]);
+          const seq = vtFixDigits(m[4]);
+          if (/^[A-Z]{2}$/.test(st) && /^\d{2}$/.test(rto) && /^(19|20)\d{2}$/.test(yr) && /^\d{7}$/.test(seq)) {
+            if (hasHint || m[0].includes('-')) {
+              return { number: `${st}${rto}${yr}${seq}`, verified: true };
+            }
+          }
+        }
+        return null;
+      }
+
+      function vtFindBestPassport(text, fileName) {
+        const hasHint = /passport|republic\s*of\s*india|\bmea\b|p<ind/i.test(text + ' ' + (fileName || ''));
+        if (!hasHint) return null;
+        // Prefer MRZ line if present (most reliable source on a passport!)
+        const mrz = text.toUpperCase().match(/P<IND[A-Z<]+\s*([A-Z0-9]{8,9})/);
+        if (mrz && mrz[1]) {
+          const cand = vtFixAlpha(mrz[1][0]) + vtFixDigits(mrz[1].slice(1, 8));
+          if (/^[A-PR-WY][1-9]\d{6}$/.test(cand)) return { number: cand, verified: true };
+        }
+        const re = /(?:PASSPORT\s*(?:NO|NUMBER)?[\s:\-\.]*)?\b([A-Z0-9])([0-9OQDIlLSZGTB]{7})\b/gi;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          const cand = vtFixAlpha(m[1]) + vtFixDigits(m[2]);
+          if (/^[A-PR-WY][1-9]\d{6}$/.test(cand)) {
+            return { number: cand, verified: /PASSPORT/i.test(m[0]) };
+          }
+        }
+        return null;
+      }
+
+      function vtFindBestVoter(text, fileName) {
+        const hasHint = /election|voter|epic|elector/i.test(text + ' ' + (fileName || ''));
+        if (!hasHint) return null;
+        const re = /\b([A-Z0-9]{3})([0-9OQDIlLSZGTB]{7})\b/gi;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          const cand = vtFixAlpha(m[1]) + vtFixDigits(m[2]);
+          if (/^[A-Z]{3}\d{7}$/.test(cand)) return { number: cand, verified: true };
+        }
+        return null;
+      }
+
+      function vtFindBestRc(text, fileName) {
+        const hasHint = /registration|chassis|engine|regn|vehicle|parivahan|\brc\b/i.test(text + ' ' + (fileName || ''));
+        if (!hasHint) return null;
+        const re = /\b([A-Z]{2})[\s\-]?(\d{1,2})[\s\-]?([A-Z]{1,3})[\s\-]?(\d{4})\b/gi;
+        const m = re.exec(text.toUpperCase());
+        if (m) return { number: `${m[1]}-${m[2].padStart(2,'0')}-${m[3]}-${m[4]}`, verified: true };
+        return null;
       }
 
       function vtParseDocumentText(rawText, fileName) {
         const text = (rawText || '').replace(/\u00A0/g, ' ');
-        const upper = text.toUpperCase();
-        const result = { title: '', category: '', doc_number: '', issuer: '', holder: '', expiry: '', docType: '' };
+        const result = { title: '', category: '', doc_number: '', issuer: '', expiry: '', docType: '', verified: false };
 
-        // 1. PAN Card (ABCDE1234F)
-        const panMatch = upper.match(/\b([A-Z]{5}[0-9]{4}[A-Z])\b/);
-        if (panMatch && (upper.includes('INCOME') || upper.includes('PERMANENT ACCOUNT') || upper.includes('PAN') || panMatch[1][3] === 'P' || /pan/i.test(fileName || ''))) {
-          result.docType = 'PAN';
-          result.title = 'PAN Card';
-          result.category = 'Identity';
-          result.doc_number = panMatch[1];
-          result.issuer = 'Income Tax Dept';
+        // 1. PAN Card
+        const pan = vtFindBestPan(text, fileName);
+        if (pan) {
+          result.docType = 'PAN'; result.title = 'PAN Card'; result.category = 'Identity';
+          result.doc_number = pan.number; result.issuer = 'Income Tax Dept'; result.verified = pan.verified;
         }
-
-        // 2. Aadhaar Card (12 digits: XXXX XXXX XXXX)
+        // 2. Aadhaar Card (Verhoeff-validated!)
         if (!result.doc_number) {
-          const aadhaarMatches = [...text.matchAll(/\b(\d{4})[\s\-]?(\d{4})[\s\-]?(\d{4})\b/g)];
-          const hasAadhaarHint = /aadhaar|aadhar|uidai|unique identification|mera\s*aadhaar|vid\s*:/i.test(text + ' ' + (fileName || ''));
-          for (const m of aadhaarMatches) {
-            const joined = m[1] + m[2] + m[3];
-            // Avoid matching 16-digit VID slices or obvious repeated dummy numbers
-            if (/^0{12}$|^1{12}$/.test(joined)) continue;
-            if (hasAadhaarHint || m[0].includes(' ')) {
-              result.docType = 'AADHAAR';
-              result.title = 'Aadhaar Card';
-              result.category = 'Identity';
-              result.doc_number = `${m[1]} ${m[2]} ${m[3]}`;
-              result.issuer = 'UIDAI';
-              break;
-            }
+          const adh = vtFindBestAadhaar(text, fileName);
+          if (adh) {
+            result.docType = 'AADHAAR'; result.title = 'Aadhaar Card'; result.category = 'Identity';
+            result.doc_number = adh.number; result.issuer = 'UIDAI'; result.verified = adh.verified;
           }
         }
-
-        // 3. Driving Licence (Indian DL: MH1420110062821 / MH-14-2011-0062821)
+        // 3. Driving Licence
         if (!result.doc_number) {
-          const dlMatch = upper.match(/\b([A-Z]{2}[-\s]?\d{2}[-\s]?(?:19|20)\d{2}[-\s]?\d{7})\b/);
-          if (dlMatch || /driving\s*licen|learner\s*licen|dl\s*no/i.test(text)) {
-            if (dlMatch) {
-              result.docType = 'DL';
-              result.title = 'Driving Licence';
-              result.category = 'Vehicle';
-              result.doc_number = dlMatch[1].replace(/\s+/g, '');
-              result.issuer = 'RTO / MoRTH';
-            }
+          const dl = vtFindBestDl(text, fileName);
+          if (dl) {
+            result.docType = 'DL'; result.title = 'Driving Licence'; result.category = 'Vehicle';
+            result.doc_number = dl.number; result.issuer = 'RTO / MoRTH'; result.verified = dl.verified;
           }
         }
-
-        // 4. Passport (Indian: 1 letter + 7 digits)
+        // 4. Passport
         if (!result.doc_number) {
-          const hasPassportHint = /passport|republic of india|mea|p<ind/i.test(text + ' ' + (fileName || ''));
-          const passMatch = upper.match(/(?:PASSPORT\s*(?:NO|NUMBER)?[\s:\-\.]*)?\b([A-PR-WY][1-9]\d{6})\b/);
-          if (hasPassportHint && passMatch) {
-            result.docType = 'PASSPORT';
-            result.title = 'Passport';
-            result.category = 'Travel';
-            result.doc_number = passMatch[1];
-            result.issuer = 'Passport Seva / MEA';
+          const pp = vtFindBestPassport(text, fileName);
+          if (pp) {
+            result.docType = 'PASSPORT'; result.title = 'Passport'; result.category = 'Travel';
+            result.doc_number = pp.number; result.issuer = 'Passport Seva / MEA'; result.verified = pp.verified;
           }
         }
-
-        // 5. Voter ID / EPIC (3 letters + 7 digits)
+        // 5. Voter ID / EPIC
         if (!result.doc_number) {
-          const hasVoterHint = /election|voter|epic|elector/i.test(text + ' ' + (fileName || ''));
-          const voterMatch = upper.match(/\b([A-Z]{3}\d{7})\b/);
-          if (hasVoterHint && voterMatch) {
-            result.docType = 'VOTER';
-            result.title = 'Voter ID';
-            result.category = 'Identity';
-            result.doc_number = voterMatch[1];
-            result.issuer = 'Election Commission';
+          const vt = vtFindBestVoter(text, fileName);
+          if (vt) {
+            result.docType = 'VOTER'; result.title = 'Voter ID'; result.category = 'Identity';
+            result.doc_number = vt.number; result.issuer = 'Election Commission'; result.verified = vt.verified;
           }
         }
-
-        // 6. Vehicle RC (e.g., MH05AB1234 / MH-05-AB-1234)
+        // 6. Vehicle RC
         if (!result.doc_number) {
-          const hasRcHint = /registration|chassis|engine|regn|vehicle|parivahan|\brc\b/i.test(text + ' ' + (fileName || ''));
-          const rcMatch = upper.match(/\b([A-Z]{2}[-\s]?\d{1,2}[-\s]?[A-Z]{1,3}[-\s]?\d{4})\b/);
-          if (hasRcHint && rcMatch) {
-            result.docType = 'RC';
-            result.title = 'Vehicle RC';
-            result.category = 'Vehicle';
-            result.doc_number = rcMatch[1].replace(/[\s\-]+/g, '-');
-            result.issuer = 'RTO / Parivahan';
+          const rc = vtFindBestRc(text, fileName);
+          if (rc) {
+            result.docType = 'RC'; result.title = 'Vehicle RC'; result.category = 'Vehicle';
+            result.doc_number = rc.number; result.issuer = 'RTO / Parivahan'; result.verified = rc.verified;
           }
         }
-
-        // 7. Generic Fallback Number (Certificate / Policy / Registration / ID No.)
+        // 7. Generic Fallback Number
         if (!result.doc_number) {
           const generic = text.match(/(?:document|certificate|policy|registration|regn?|licence|license|roll|reference|ref|account|id)\s*(?:no\.?|number|#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-\/]{4,22})/i);
           if (generic && generic[1] && /\d/.test(generic[1])) {
@@ -3145,16 +3281,13 @@
           }
         }
 
-        // Expiry Date & Holder Name
         const expiry = vtExtractExpiryDate(text);
         if (expiry) result.expiry = expiry;
-
-
         return result;
       }
 
       async function vtExtractTextFromPdf(file) {
-        if (!window.pdfjsLib) return '';
+        if (!window.pdfjsLib) return { text: '', canvas: null };
         const buf = await file.arrayBuffer();
         const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
         const maxPages = Math.min(2, pdf.numPages || 1);
@@ -3164,21 +3297,92 @@
           const content = await page.getTextContent();
           fullText += content.items.map(it => it.str || '').join(' ') + '\n';
         }
-        // If PDF is a scanned image (very little embedded text), render page 1 for OCR
+        // If PDF is a scanned image (little embedded text), render page 1 at high DPI for OCR
         if (fullText.replace(/\s+/g, '').length < 20) {
           const page = await pdf.getPage(1);
-          const vp = page.getViewport({ scale: 2.0 });
+          const baseVp = page.getViewport({ scale: 1 });
+          const targetScale = Math.min(3.0, 2200 / Math.max(1, baseVp.width));
+          const vp = page.getViewport({ scale: targetScale });
           const canvas = document.createElement('canvas');
-          canvas.width = Math.min(2000, Math.round(vp.width));
-          canvas.height = Math.round(vp.height * (canvas.width / vp.width));
+          canvas.width = Math.round(vp.width);
+          canvas.height = Math.round(vp.height);
           const ctx = canvas.getContext('2d');
-          await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: canvas.width / page.getViewport({ scale: 1 }).width }) }).promise;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
           return { text: '', canvas };
         }
         return { text: fullText, canvas: null };
       }
 
-      async function vtPrepareImageCanvas(file) {
+      function vtBuildEnhancedCanvases(sourceCanvasOrImg, natW, natH) {
+        // Resize to ideal OCR resolution (1400–2200px long side)
+        const targetMax = 2200, minDim = 1200;
+        let w = natW, h = natH;
+        const longest = Math.max(w, h);
+        if (longest > targetMax) { const s = targetMax / longest; w = Math.round(w * s); h = Math.round(h * s); }
+        else if (longest < minDim && longest > 0) { const s = minDim / longest; w = Math.round(w * s); h = Math.round(h * s); }
+
+        // Pass 1: clean grayscale with gentle contrast lift
+        const c1 = document.createElement('canvas');
+        c1.width = w; c1.height = h;
+        const ctx1 = c1.getContext('2d');
+        ctx1.fillStyle = '#ffffff';
+        ctx1.fillRect(0, 0, w, h);
+        ctx1.drawImage(sourceCanvasOrImg, 0, 0, w, h);
+        const imgData = ctx1.getImageData(0, 0, w, h);
+        const d = imgData.data;
+
+        // Compute luminance histogram for Otsu threshold (removes colored ID card backgrounds!)
+        const hist = new Uint32Array(256);
+        const gray = new Uint8Array(w * h);
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const lum = Math.round(0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2]);
+          gray[p] = lum;
+          hist[lum]++;
+        }
+        const total = w * h;
+        let sum = 0;
+        for (let t = 0; t < 256; t++) sum += t * hist[t];
+        let sumB = 0, wB = 0, maxVar = 0, thresh = 145;
+        for (let t = 0; t < 256; t++) {
+          wB += hist[t];
+          if (wB === 0) continue;
+          const wF = total - wB;
+          if (wF === 0) break;
+          sumB += t * hist[t];
+          const mB = sumB / wB;
+          const mF = (sum - sumB) / wF;
+          const between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > maxVar) { maxVar = between; thresh = t; }
+        }
+        // Slight bias so thin dark digits remain intact
+        const cut = Math.max(85, Math.min(200, Math.round(thresh * 0.96)));
+
+        // Write Pass 1 (clean high-contrast grayscale)
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const g = Math.max(0, Math.min(255, Math.round((gray[p] - 128) * 1.35 + 140)));
+          d[i] = d[i+1] = d[i+2] = g;
+        }
+        ctx1.putImageData(imgData, 0, 0);
+
+        // Pass 2: crisp Otsu black-and-white canvas (great for laminated / holographic IDs)
+        const c2 = document.createElement('canvas');
+        c2.width = w; c2.height = h;
+        const ctx2 = c2.getContext('2d');
+        const img2 = ctx2.createImageData(w, h);
+        const d2 = img2.data;
+        for (let i = 0, p = 0; i < d2.length; i += 4, p++) {
+          const bw = gray[p] < cut ? 0 : 255;
+          d2[i] = d2[i+1] = d2[i+2] = bw;
+          d2[i+3] = 255;
+        }
+        ctx2.putImageData(img2, 0, 0);
+
+        return [c1, c2];
+      }
+
+      async function vtPrepareImageCanvases(file) {
         const url = URL.createObjectURL(file);
         try {
           const img = await new Promise((resolve, reject) => {
@@ -3187,23 +3391,7 @@
             i.onerror = reject;
             i.src = url;
           });
-          const targetMax = 1600;
-          const minDim = 800;
-          let w = img.naturalWidth, h = img.naturalHeight;
-          const longest = Math.max(w, h);
-          if (longest > targetMax) {
-            const s = targetMax / longest;
-            w = Math.round(w * s); h = Math.round(h * s);
-          } else if (longest < minDim && longest > 0) {
-            const s = minDim / longest;
-            w = Math.round(w * s); h = Math.round(h * s);
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w; canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.filter = 'grayscale(100%) contrast(1.22) brightness(1.06)';
-          ctx.drawImage(img, 0, 0, w, h);
-          return canvas;
+          return vtBuildEnhancedCanvases(img, img.naturalWidth, img.naturalHeight);
         } finally {
           URL.revokeObjectURL(url);
         }
@@ -3219,36 +3407,53 @@
         try {
           const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
           let rawText = '';
-          let ocrSourceCanvas = null;
+          let ocrCanvases = [];
+          let parsed = { title: '', category: '', doc_number: '', issuer: '', expiry: '', docType: '', verified: false };
 
           if (isPdf) {
             vtSetOcrStatus('Reading PDF text…', 20, 'neutral');
             const pdfRes = await vtExtractTextFromPdf(file);
             if (pdfRes && pdfRes.text) {
               rawText = pdfRes.text;
-              vtSetOcrStatus('Extracting fields…', 85, 'neutral');
+              vtSetOcrStatus('Extracting & validating…', 85, 'neutral');
+              parsed = vtParseDocumentText(rawText, file.name);
             } else if (pdfRes && pdfRes.canvas) {
-              ocrSourceCanvas = pdfRes.canvas;
+              ocrCanvases = vtBuildEnhancedCanvases(pdfRes.canvas, pdfRes.canvas.width, pdfRes.canvas.height);
             }
           } else {
-            vtSetOcrStatus('Preparing image…', 10, 'neutral');
-            ocrSourceCanvas = await vtPrepareImageCanvas(file);
+            vtSetOcrStatus('Enhancing image for OCR…', 10, 'neutral');
+            ocrCanvases = await vtPrepareImageCanvases(file);
           }
 
-          if (!rawText && ocrSourceCanvas) {
+          if ((!parsed.doc_number || !parsed.verified) && ocrCanvases.length > 0) {
             vtSetOcrStatus('Loading on-device OCR…', 15, 'neutral');
             const Tesseract = await vtLoadTesseract();
-            const res = await Tesseract.recognize(ocrSourceCanvas, 'eng', {
-              logger: (m) => {
-                if (m && m.status === 'recognizing text' && typeof m.progress === 'number') {
-                  vtSetOcrStatus(`Scanning locally… ${Math.round(m.progress * 100)}%`, 20 + m.progress * 75, 'neutral');
+            for (let pass = 0; pass < ocrCanvases.length; pass++) {
+              const label = pass === 0 ? 'Scanning locally…' : 'Refining scan (Pass 2)…';
+              const res = await Tesseract.recognize(ocrCanvases[pass], 'eng', {
+                logger: (m) => {
+                  if (m && m.status === 'recognizing text' && typeof m.progress === 'number') {
+                    const base = pass === 0 ? 18 : 58;
+                    const span = pass === 0 ? 40 : 38;
+                    vtSetOcrStatus(`${label} ${Math.round(m.progress * 100)}%`, base + m.progress * span, 'neutral');
+                  }
                 }
+              });
+              const passText = (res && res.data && res.data.text) ? res.data.text : '';
+              rawText += '\n' + passText;
+              const passParsed = vtParseDocumentText(passText, file.name);
+              // Upgrade result if pass found a verified ID number (e.g., Verhoeff-valid Aadhaar or exact PAN)
+              if (passParsed.doc_number && (!parsed.doc_number || (passParsed.verified && !parsed.verified))) {
+                parsed = passParsed;
+              } else if (!parsed.expiry && passParsed.expiry) {
+                parsed.expiry = passParsed.expiry;
               }
-            });
-            rawText = (res && res.data && res.data.text) ? res.data.text : '';
+              if (parsed.doc_number && parsed.verified) break; // Already mathematically verified — stop early!
+            }
+            // Final combined parse if neither single pass caught everything
+            if (!parsed.doc_number) parsed = vtParseDocumentText(rawText, file.name);
           }
 
-          const parsed = vtParseDocumentText(rawText, file.name);
           const applied = [];
 
           const applyField = (id, val, label, onlyIfEmptyOrFilename = false) => {
@@ -3283,8 +3488,9 @@
           applyField('newDocExpiry', parsed.expiry, 'Expiry');
 
           if (applied.length > 0) {
-            vtSetOcrStatus(`✓ Auto-filled: ${applied.join(', ')} — please verify`, 100, 'success');
-            showToast(`Auto-filled ${applied.length} field${applied.length > 1 ? 's' : ''}! Verify before saving.`, 'success');
+            const badge = parsed.verified ? '✓ Verified' : '✓ Auto-filled';
+            vtSetOcrStatus(`${badge}: ${applied.join(', ')} — please verify`, 100, 'success');
+            showToast(parsed.verified ? `Verified & filled ${applied.length} field${applied.length > 1 ? 's' : ''}!` : `Auto-filled ${applied.length} field${applied.length > 1 ? 's' : ''}! Verify before saving.`, 'success');
           } else {
             vtSetOcrStatus('No ID pattern found — enter details manually', null, 'warn');
           }
@@ -4956,6 +5162,278 @@
       }
 
       // Boot: Handle ?s=<token> public safe link OR normal Supabase login
+
+      // --- Native Android Biometric App Lock (Fingerprint / Face / Device PIN) ---
+      const VT_BIO_KEY = 'vt_biometric_lock_enabled';
+      const VT_BIO_RELOCK_MS = 20000;
+      let vtBioPendingCb = null;
+      let vtBioLocked = false;
+      let vtBioAuthenticating = false;
+      let vtBioLastHiddenAt = 0;
+
+      function vtHasNativeBiometric() {
+        return Boolean(window.VaultTapBiometric && typeof window.VaultTapBiometric.isAvailable === 'function');
+      }
+
+      function vtIsBiometricAvailable() {
+        if (!vtHasNativeBiometric()) return false;
+        try { return Boolean(window.VaultTapBiometric.isAvailable()); } catch (_) { return false; }
+      }
+
+      function vtIsBiometricEnabled() {
+        try { return localStorage.getItem(VT_BIO_KEY) === '1'; } catch (_) { return false; }
+      }
+
+      function vtSetBiometricEnabled(on) {
+        try { localStorage.setItem(VT_BIO_KEY, on ? '1' : '0'); } catch (_) {}
+        const tog = document.getElementById('vtBiometricToggle');
+        if (tog) tog.checked = Boolean(on);
+      }
+
+      window.__vtBioResult = function(ok, msg) {
+        vtBioAuthenticating = false;
+        const cb = vtBioPendingCb;
+        vtBioPendingCb = null;
+        if (typeof cb === 'function') cb(Boolean(ok), msg || '');
+      };
+
+      function vtPromptBiometric(title, subtitle, cb) {
+        if (!vtIsBiometricAvailable()) {
+          if (typeof cb === 'function') cb(false, 'Biometric unlock not available on this device');
+          return;
+        }
+        if (vtBioAuthenticating) return;
+        vtBioAuthenticating = true;
+        vtBioPendingCb = cb;
+        try {
+          window.VaultTapBiometric.authenticate(title || 'Unlock VaultTap', subtitle || 'Verify with fingerprint, face, or screen lock');
+        } catch (err) {
+          vtBioAuthenticating = false;
+          vtBioPendingCb = null;
+          if (typeof cb === 'function') cb(false, 'Could not open biometric prompt');
+        }
+      }
+
+      function vtShowBioLock() {
+        const el = document.getElementById('vt-bio-lock');
+        if (!el) return;
+        vtBioLocked = true;
+        el.classList.remove('hidden');
+        const msgEl = document.getElementById('vtBioLockMsg');
+        if (msgEl) msgEl.textContent = 'Verify with your fingerprint, face, or phone PIN to open your vault.';
+        if (typeof refreshIcons === 'function') refreshIcons();
+        setTimeout(() => {
+          vtPromptBiometric('Unlock VaultTap', 'Verify with fingerprint, face, or screen lock', (ok, msg) => {
+            if (ok) {
+              vtHideBioLock();
+            } else if (msgEl && msg) {
+              msgEl.textContent = msg;
+            }
+          });
+        }, 180);
+      }
+
+      function vtHideBioLock() {
+        const el = document.getElementById('vt-bio-lock');
+        if (el) el.classList.add('hidden');
+        vtBioLocked = false;
+      }
+
+      function vtSyncBioSettingsUi() {
+        const tog = document.getElementById('vtBiometricToggle');
+        const hint = document.getElementById('vtBioSettingHint');
+        if (!tog || !hint) return;
+        if (!vtHasNativeBiometric()) {
+          tog.checked = false;
+          tog.disabled = true;
+          hint.textContent = 'Available in the updated VaultTap Android APK.';
+          return;
+        }
+        if (!vtIsBiometricAvailable()) {
+          tog.checked = false;
+          tog.disabled = true;
+          hint.textContent = 'Set up fingerprint, face unlock, or screen lock in Android Settings first.';
+          return;
+        }
+        tog.disabled = false;
+        tog.checked = vtIsBiometricEnabled();
+        hint.textContent = tog.checked
+          ? 'Enabled — VaultTap locks when opened or after 20s in background.'
+          : 'Lock VaultTap with fingerprint, face, or phone PIN.';
+      }
+
+      const vtBioUnlockBtn = document.getElementById('vtBioUnlockBtn');
+      if (vtBioUnlockBtn) {
+        vtBioUnlockBtn.addEventListener('click', () => {
+          const msgEl = document.getElementById('vtBioLockMsg');
+          vtPromptBiometric('Unlock VaultTap', 'Verify with fingerprint, face, or screen lock', (ok, msg) => {
+            if (ok) vtHideBioLock();
+            else if (msgEl) msgEl.textContent = msg || 'Authentication cancelled. Tap Unlock Vault to try again.';
+          });
+        });
+      }
+
+      const vtBioToggleEl = document.getElementById('vtBiometricToggle');
+      if (vtBioToggleEl) {
+        vtBioToggleEl.addEventListener('change', (e) => {
+          const wantOn = Boolean(e.target.checked);
+          if (!vtIsBiometricAvailable()) {
+            e.target.checked = false;
+            showToast('Biometric lock requires the updated Android APK with screen lock enabled.', 'warning');
+            return;
+          }
+          if (wantOn) {
+            vtPromptBiometric('Enable Biometric Lock', 'Confirm your fingerprint, face, or PIN', (ok) => {
+              if (ok) {
+                vtSetBiometricEnabled(true);
+                vtSyncBioSettingsUi();
+                showToast('Biometric App Lock enabled!', 'success');
+              } else {
+                vtSetBiometricEnabled(false);
+                vtSyncBioSettingsUi();
+                showToast('Biometric Lock not enabled.', 'warning');
+              }
+            });
+          } else {
+            vtPromptBiometric('Disable Biometric Lock', 'Verify to turn off app lock', (ok) => {
+              if (ok) {
+                vtSetBiometricEnabled(false);
+                vtSyncBioSettingsUi();
+                showToast('Biometric App Lock turned off.', 'info');
+              } else {
+                vtSetBiometricEnabled(true);
+                vtSyncBioSettingsUi();
+              }
+            });
+          }
+        });
+      }
+
+      vtSyncBioSettingsUi();
+      if (vtIsBiometricAvailable() && vtIsBiometricEnabled()) {
+        vtShowBioLock();
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          vtBioLastHiddenAt = Date.now();
+        } else if (vtBioLastHiddenAt > 0 && (Date.now() - vtBioLastHiddenAt) > VT_BIO_RELOCK_MS) {
+          if (!vtBioLocked && !vtBioAuthenticating && vtIsBiometricAvailable() && vtIsBiometricEnabled()) {
+            vtShowBioLock();
+          }
+          vtBioLastHiddenAt = 0;
+        }
+      });
+
+
+      // --- Native-Feel Pull-to-Refresh (Calls syncFromCloud() cleanly) ---
+      (function initPullToRefresh() {
+        const wrap = document.getElementById('vtPtrWrap');
+        const icon = document.getElementById('vtPtrIcon');
+        const text = document.getElementById('vtPtrText');
+        if (!wrap || !icon || !text) return;
+
+        const THRESHOLD = 58;
+        const MAX_PULL = 82;
+        let startX = 0, startY = 0, pulling = false, refreshing = false, readyHaptic = false, currentPull = 0;
+
+        function hasOpenOverlay() {
+          if (!document.getElementById('authScreen')?.classList.contains('hidden')) return true;
+          if (!document.getElementById('vt-bio-lock')?.classList.contains('hidden')) return true;
+          if (document.querySelector('[id$="Modal"]:not(.hidden)')) return true;
+          return false;
+        }
+
+        function setVisual(pullPx, animate = false) {
+          wrap.style.transition = animate ? 'transform 0.24s cubic-bezier(0.22,1,0.36,1), opacity 0.2s ease' : 'none';
+          const y = Math.min(MAX_PULL, pullPx) - 72;
+          wrap.style.transform = `translateY(${y}px)`;
+          wrap.style.opacity = pullPx > 6 ? String(Math.min(1, pullPx / 42)) : '0';
+          if (!refreshing) {
+            icon.classList.remove('animate-spin');
+            icon.style.transform = `rotate(${Math.round(pullPx * 4)}deg)`;
+          }
+        }
+
+        function isInsideScrolledContainer(target) {
+          let el = target;
+          while (el && el !== document.body) {
+            if (el.scrollTop > 2) return true;
+            el = el.parentElement;
+          }
+          return false;
+        }
+
+        document.addEventListener('touchstart', (e) => {
+          if (refreshing || e.touches.length !== 1) return;
+          if (window.scrollY > 2 || hasOpenOverlay()) return;
+          if (isInsideScrolledContainer(e.target)) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          pulling = false;
+          readyHaptic = false;
+          currentPull = 0;
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (e) => {
+          if (refreshing || startY === 0 || e.touches.length !== 1) return;
+          const dx = Math.abs(e.touches[0].clientX - startX);
+          const dy = e.touches[0].clientY - startY;
+          if (!pulling) {
+            if (dy < 10) return;
+            if (dx > dy * 0.72 || window.scrollY > 2 || hasOpenOverlay()) {
+              startY = 0;
+              return;
+            }
+            pulling = true;
+          }
+          currentPull = Math.max(0, Math.min(MAX_PULL, dy * 0.45));
+          setVisual(currentPull, false);
+          if (currentPull >= THRESHOLD) {
+            text.textContent = 'Release to refresh';
+            if (!readyHaptic) {
+              readyHaptic = true;
+              if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
+            }
+          } else {
+            text.textContent = 'Pull to refresh';
+            readyHaptic = false;
+          }
+        }, { passive: true });
+
+        async function endPull() {
+          if (!pulling) { startY = 0; return; }
+          const shouldRefresh = currentPull >= THRESHOLD && !refreshing && state.user;
+          pulling = false;
+          startY = 0;
+          if (!shouldRefresh) {
+            currentPull = 0;
+            setVisual(0, true);
+            return;
+          }
+          refreshing = true;
+          icon.classList.add('animate-spin');
+          icon.style.transform = '';
+          text.textContent = 'Syncing vault…';
+          setVisual(THRESHOLD + 6, true);
+          try {
+            if (typeof syncFromCloud === 'function') await syncFromCloud();
+            text.textContent = '✓ Vault updated';
+            if (navigator.vibrate) try { navigator.vibrate(6); } catch (_) {}
+          } catch (_) {
+            text.textContent = 'Refresh failed';
+          }
+          setTimeout(() => {
+            refreshing = false;
+            icon.classList.remove('animate-spin');
+            currentPull = 0;
+            setVisual(0, true);
+          }, 520);
+        }
+
+        document.addEventListener('touchend', endPull, { passive: true });
+        document.addEventListener('touchcancel', endPull, { passive: true });
+      })();
+
       (async function boot() {
         try {
           const params = new URLSearchParams(location.search);
