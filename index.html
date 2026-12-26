@@ -4040,120 +4040,174 @@
       // In-App Document & File Viewer
       let dvHistoryPushed = false;
 
+      // True GPU-accelerated Google-Photos-style pinch-to-zoom + pan state
+      const dvPan = { tx: 0, ty: 0 };
+
+      function getDvTransformEl() {
+        return document.getElementById('dvZoomTarget') || document.getElementById('dvPdfWrap');
+      }
+
+      function clampDvPan(el, scale, tx, ty) {
+        if (!el || scale <= 1.001) return { tx: 0, ty: 0 };
+        const body = document.getElementById('dvBody');
+        const boxW = el.offsetWidth || (body ? body.clientWidth : window.innerWidth);
+        const boxH = el.offsetHeight || (body ? body.clientHeight : window.innerHeight);
+        const scaledW = boxW * scale;
+        const scaledH = boxH * scale;
+        const viewW = body ? body.clientWidth : boxW;
+        const viewH = body ? body.clientHeight : boxH;
+        const minTx = Math.min(0, viewW - scaledW - 16);
+        const maxTx = Math.max(0, (viewW - boxW) * 0.5);
+        const minTy = Math.min(0, viewH - scaledH - 24);
+        const maxTy = Math.max(0, (viewH - boxH) * 0.5);
+        // Symmetric clamp relative to container origin (0,0)
+        const clampX = scaledW <= viewW ? (viewW - scaledW) / 2 - ((viewW - boxW) / 2) : Math.max(viewW - scaledW, Math.min(0, tx));
+        const clampY = scaledH <= viewH ? 0 : Math.max(viewH - scaledH, Math.min(0, ty));
+        return {
+          tx: Number.isFinite(clampX) ? clampX : 0,
+          ty: Number.isFinite(clampY) ? clampY : 0
+        };
+      }
+
       function applyViewerZoom(skipTransition = false) {
+        const scale = Math.max(1, Math.min(4, state.viewerZoom || 1));
+        state.viewerZoom = Math.round(scale * 100) / 100;
         const pct = Math.round(state.viewerZoom * 100);
         const label = document.getElementById('dvZoomResetBtn');
         if (label) label.textContent = pct + '%';
-        const img = document.getElementById('dvZoomTarget');
-        if (img) {
-          img.style.transition = skipTransition ? 'none' : 'width 0.14s ease';
-          img.style.width = `${pct}%`;
-          img.style.maxWidth = state.viewerZoom > 1 ? 'none' : '100%';
+
+        const el = getDvTransformEl();
+        if (!el) return;
+        const clamped = clampDvPan(el, state.viewerZoom, dvPan.tx, dvPan.ty);
+        dvPan.tx = clamped.tx;
+        dvPan.ty = clamped.ty;
+
+        el.style.transformOrigin = '0 0';
+        el.style.willChange = 'transform';
+        el.style.transition = skipTransition ? 'none' : 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)';
+        el.style.transform = state.viewerZoom <= 1.001
+          ? 'translate3d(0px, 0px, 0px) scale(1)'
+          : `translate3d(${dvPan.tx.toFixed(1)}px, ${dvPan.ty.toFixed(1)}px, 0px) scale(${state.viewerZoom})`;
+
+        // Keep PDF/image wrapper crisp without triggering native inner scroll conflicts
+        const imgFrame = document.getElementById('dvImgFrame');
+        if (imgFrame) {
+          imgFrame.style.overflow = state.viewerZoom > 1.001 ? 'visible' : 'hidden';
         }
-        // Also support pinch-zooming rendered PDF pages inside #dvBody
         const body = document.getElementById('dvBody');
         if (body) {
-          body.querySelectorAll('canvas').forEach(cv => {
-            cv.style.transition = skipTransition ? 'none' : 'width 0.14s ease';
-            cv.style.width = state.viewerZoom > 1 ? `${pct}%` : '100%';
-            cv.style.maxWidth = state.viewerZoom > 1 ? 'none' : '100%';
-            cv.style.height = 'auto';
-          });
+          body.style.touchAction = state.viewerZoom > 1.001 ? 'none' : 'pan-y pinch-zoom';
         }
       }
 
-      // Focal-point two-finger pinch-to-zoom + double-tap zoom inside Document Viewer
+      function dvZoomAroundClientPoint(newScale, clientX, clientY, skipTransition = true) {
+        const el = getDvTransformEl();
+        if (!el) return;
+        const oldScale = state.viewerZoom || 1;
+        const clamped = Math.max(1, Math.min(4, newScale));
+        if (clamped <= 1.001) {
+          state.viewerZoom = 1;
+          dvPan.tx = 0;
+          dvPan.ty = 0;
+          applyViewerZoom(skipTransition);
+          return;
+        }
+        // Focal point measured directly in the element's unscaled parent space
+        const parent = el.parentElement || document.getElementById('dvBody');
+        const pRect = parent.getBoundingClientRect();
+        const fx = clientX - pRect.left;
+        const fy = clientY - pRect.top;
+        const ratio = clamped / oldScale;
+
+        dvPan.tx = fx - (fx - dvPan.tx) * ratio;
+        dvPan.ty = fy - (fy - dvPan.ty) * ratio;
+        state.viewerZoom = clamped;
+        applyViewerZoom(skipTransition);
+      }
+
+      // Override header button zoom to anchor around screen center
       (function initDvPinchZoom() {
         const dvBody = document.getElementById('dvBody');
         if (!dvBody) return;
         let pinchStartDist = 0;
-        let pinchStartZoom = 1;
+        let pinchStartScale = 1;
         let lastMid = null;
+        let panStart = null;
         let lastTapTime = 0;
 
         function getTouchDist(touches) {
           return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
         }
-
-        function getTouchMid(touches, rect) {
+        function getTouchMid(touches) {
           return {
-            x: (touches[0].clientX + touches[1].clientX) / 2 - rect.left,
-            y: (touches[0].clientY + touches[1].clientY) / 2 - rect.top
+            x: (touches[0].clientX + touches[1].clientX) / 2,
+            y: (touches[0].clientY + touches[1].clientY) / 2
           };
         }
 
-        function zoomAroundPoint(newZoom, focalX, focalY, skipTransition = true) {
-          const oldZoom = state.viewerZoom || 1;
-          const clamped = Math.round(Math.max(1, Math.min(4, newZoom)) * 100) / 100;
-          if (clamped === oldZoom) return;
-
-          // Capture the exact document coordinate under the user's fingers BEFORE scaling
-          const contentX = (dvBody.scrollLeft + focalX) / oldZoom;
-          const contentY = (dvBody.scrollTop + focalY) / oldZoom;
-
-          state.viewerZoom = clamped;
-          applyViewerZoom(skipTransition);
-
-          // Force layout read & keep the exact same point pinned between the fingers
-          void dvBody.offsetWidth;
-          if (clamped === 1) {
-            dvBody.scrollLeft = 0;
-            dvBody.scrollTop = Math.max(0, contentY - focalY);
-          } else {
-            dvBody.scrollLeft = Math.max(0, contentX * clamped - focalX);
-            dvBody.scrollTop = Math.max(0, contentY * clamped - focalY);
-          }
-        }
-
         dvBody.addEventListener('touchstart', (e) => {
+          const el = getDvTransformEl();
+          if (!el) return;
           if (e.touches.length === 2) {
-            const rect = dvBody.getBoundingClientRect();
             pinchStartDist = getTouchDist(e.touches);
-            pinchStartZoom = state.viewerZoom || 1;
-            lastMid = getTouchMid(e.touches, rect);
+            pinchStartScale = state.viewerZoom || 1;
+            lastMid = getTouchMid(e.touches);
+            panStart = null;
             e.preventDefault();
           } else if (e.touches.length === 1) {
             const now = Date.now();
-            if (now - lastTapTime < 280) {
-              const rect = dvBody.getBoundingClientRect();
-              const fx = e.touches[0].clientX - rect.left;
-              const fy = e.touches[0].clientY - rect.top;
-              const target = state.viewerZoom > 1.25 ? 1 : 2.2;
-              zoomAroundPoint(target, fx, fy, true);
+            if (now - lastTapTime < 270) {
+              const target = (state.viewerZoom || 1) > 1.25 ? 1 : 2.5;
+              dvZoomAroundClientPoint(target, e.touches[0].clientX, e.touches[0].clientY, false);
               e.preventDefault();
               lastTapTime = 0;
-            } else {
-              lastTapTime = now;
+              panStart = null;
+              return;
+            }
+            lastTapTime = now;
+            if ((state.viewerZoom || 1) > 1.001) {
+              panStart = {
+                x: e.touches[0].clientX,
+                y: e.touches[0].clientY,
+                tx: dvPan.tx,
+                ty: dvPan.ty
+              };
             }
           }
         }, { passive: false });
 
         dvBody.addEventListener('touchmove', (e) => {
+          const el = getDvTransformEl();
+          if (!el) return;
           if (e.touches.length === 2 && pinchStartDist > 0) {
             e.preventDefault();
-            const rect = dvBody.getBoundingClientRect();
-            const mid = getTouchMid(e.touches, rect);
-            const ratio = getTouchDist(e.touches) / pinchStartDist;
-            const nextZoom = pinchStartZoom * ratio;
-
-            // Pan along with two-finger drift as well as zooming around the midpoint
+            const mid = getTouchMid(e.touches);
             if (lastMid) {
-              dvBody.scrollLeft -= (mid.x - lastMid.x);
-              dvBody.scrollTop -= (mid.y - lastMid.y);
+              dvPan.tx += (mid.x - lastMid.x);
+              dvPan.ty += (mid.y - lastMid.y);
             }
-            zoomAroundPoint(nextZoom, mid.x, mid.y, true);
+            const ratio = getTouchDist(e.touches) / pinchStartDist;
+            dvZoomAroundClientPoint(pinchStartScale * ratio, mid.x, mid.y, true);
             lastMid = mid;
+          } else if (e.touches.length === 1 && panStart && (state.viewerZoom || 1) > 1.001) {
+            e.preventDefault();
+            dvPan.tx = panStart.tx + (e.touches[0].clientX - panStart.x);
+            dvPan.ty = panStart.ty + (e.touches[0].clientY - panStart.y);
+            applyViewerZoom(true);
           }
         }, { passive: false });
 
-        const endPinch = (e) => {
+        const endTouch = (e) => {
           if (e.touches.length < 2) {
             pinchStartDist = 0;
             lastMid = null;
           }
+          if (e.touches.length === 0) {
+            panStart = null;
+          }
         };
-        dvBody.addEventListener('touchend', endPinch);
-        dvBody.addEventListener('touchcancel', endPinch);
+        dvBody.addEventListener('touchend', endTouch);
+        dvBody.addEventListener('touchcancel', endTouch);
       })();
 
       function closeDocViewer() {
@@ -4161,6 +4215,7 @@
         screen.classList.add('hidden');
         state.viewerDocId = null;
         state.viewerZoom = 1;
+        dvPan.tx = 0; dvPan.ty = 0;
         dvHistoryPushed = false;
         const anyOpen = Array.from(document.querySelectorAll('[id$="Modal"], #authScreen, #publicViewerScreen')).some(el => !el.classList.contains('hidden'));
         if (!anyOpen) document.body.style.overflow = '';
@@ -4180,16 +4235,17 @@
       });
 
       document.getElementById('dvZoomInBtn').addEventListener('click', () => {
-        state.viewerZoom = Math.min(4, Math.round((state.viewerZoom + 0.25) * 100) / 100);
-        applyViewerZoom();
+        const b = document.getElementById('dvBody').getBoundingClientRect();
+        dvZoomAroundClientPoint(state.viewerZoom + 0.35, b.left + b.width / 2, b.top + b.height / 2, false);
       });
       document.getElementById('dvZoomOutBtn').addEventListener('click', () => {
-        state.viewerZoom = Math.max(1, Math.round((state.viewerZoom - 0.25) * 100) / 100);
-        applyViewerZoom();
+        const b = document.getElementById('dvBody').getBoundingClientRect();
+        dvZoomAroundClientPoint(state.viewerZoom - 0.35, b.left + b.width / 2, b.top + b.height / 2, false);
       });
       document.getElementById('dvZoomResetBtn').addEventListener('click', () => {
         state.viewerZoom = 1;
-        applyViewerZoom();
+        dvPan.tx = 0; dvPan.ty = 0;
+        applyViewerZoom(false);
       });
 
       async function openDocViewer(docId) {
@@ -4201,6 +4257,7 @@
         const wasHidden = screen.classList.contains('hidden');
         state.viewerDocId = docId;
         state.viewerZoom = 1;
+        dvPan.tx = 0; dvPan.ty = 0;
         if (wasHidden && !dvHistoryPushed) {
           try {
             history.pushState({ vtDocViewer: true }, '');
@@ -4247,10 +4304,10 @@
           zoomControls.classList.add('flex');
           body.innerHTML = `
             <div class="w-full max-w-3xl shrink-0 flex flex-col items-center">
-              <div class="w-full overflow-auto rounded-2xl border border-white/10 bg-slate-900 shadow-2xl">
-                <img id="dvZoomTarget" src="${url}" alt="${escapeHtml(doc.title)}" class="w-full h-auto block mx-auto transition-[width] duration-150" />
+              <div id="dvImgFrame" class="w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-900 shadow-2xl relative">
+                <img id="dvZoomTarget" src="${url}" alt="${escapeHtml(doc.title)}" class="w-full h-auto block select-none" draggable="false" />
               </div>
-              <p class="mt-3 text-[11px] text-slate-400 text-center">Original encrypted copy &bull; Tap + / &minus; to zoom</p>
+              <p class="mt-3 text-[11px] text-slate-400 text-center">Saved on your device &bull; Pinch or double-tap to zoom</p>
             </div>`;
           applyViewerZoom();
           return;
