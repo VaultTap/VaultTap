@@ -911,6 +911,7 @@
           <div id="uploadPreviewWrap" class="hidden text-left space-y-2.5">
             <div class="relative rounded-xl overflow-hidden bg-slate-900/90 border border-slate-200/80 flex items-center justify-center max-h-56">
               <img id="uploadPreviewImg" alt="Selected preview" class="hidden w-full max-h-56 object-contain" />
+              <canvas id="uploadPreviewPdfCanvas" class="hidden max-w-full max-h-56 object-contain bg-white"></canvas>
               <div id="uploadPreviewPdfBadge" class="hidden py-8 px-4 text-center text-white space-y-1.5">
                 <i data-lucide="file-text" class="w-10 h-10 mx-auto text-emerald-400"></i>
                 <p class="text-xs font-bold">PDF Ready</p>
@@ -972,7 +973,7 @@
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Holder Name</label>
-          <input id="newDocHolder" type="text" placeholder="Full name on document" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none" />
+          <input id="newDocHolder" type="text" placeholder="Leave blank to use profile name" class="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none" />
         </div>
         <div class="pt-2 flex gap-2">
           <button type="button" data-close="addModal" class="flex-1 h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
@@ -2601,6 +2602,12 @@
         imgEl.classList.add('hidden');
         imgEl.removeAttribute('src');
         document.getElementById('uploadPreviewPdfBadge').classList.add('hidden');
+        const pdfCanvas = document.getElementById('uploadPreviewPdfCanvas');
+        if (pdfCanvas) {
+          pdfCanvas.classList.add('hidden');
+          const pctx = pdfCanvas.getContext('2d');
+          if (pctx) pctx.clearRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+        }
         const editBtn = document.getElementById('openImageEditorBtn');
         editBtn.classList.add('hidden');
         editBtn.classList.remove('inline-flex');
@@ -2639,9 +2646,38 @@
           editBtn.classList.add('inline-flex');
         } else {
           imgEl.classList.add('hidden');
-          pdfBadge.classList.remove('hidden');
           editBtn.classList.add('hidden');
           editBtn.classList.remove('inline-flex');
+          const pdfCanvas = document.getElementById('uploadPreviewPdfCanvas');
+          if (pdfCanvas) pdfCanvas.classList.add('hidden');
+          pdfBadge.classList.remove('hidden');
+          if (window.pdfjsLib && pdfCanvas && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) {
+            const renderToken = Date.now() + ':' + Math.random();
+            pdfCanvas.dataset.token = renderToken;
+            file.arrayBuffer().then(buf => window.pdfjsLib.getDocument({ data: buf }).promise).then(async pdf => {
+              if (pdfCanvas.dataset.token !== renderToken) return;
+              const page = await pdf.getPage(1);
+              if (pdfCanvas.dataset.token !== renderToken) return;
+              const baseVp = page.getViewport({ scale: 1 });
+              const targetScale = Math.min(2.0, 960 / Math.max(1, baseVp.width));
+              const vp = page.getViewport({ scale: targetScale });
+              pdfCanvas.width = Math.round(vp.width);
+              pdfCanvas.height = Math.round(vp.height);
+              const pctx = pdfCanvas.getContext('2d');
+              pctx.fillStyle = '#ffffff';
+              pctx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+              await page.render({ canvasContext: pctx, viewport: vp }).promise;
+              if (pdfCanvas.dataset.token !== renderToken) return;
+              pdfBadge.classList.add('hidden');
+              pdfCanvas.classList.remove('hidden');
+              const pgCount = pdf.numPages || 1;
+              metaPill.textContent = `${pgCount} ${pgCount === 1 ? 'page' : 'pages'} • ${sizeLabel}`;
+            }).catch(() => {
+              if (pdfCanvas.dataset.token !== renderToken) return;
+              pdfCanvas.classList.add('hidden');
+              pdfBadge.classList.remove('hidden');
+            });
+          }
         }
         refreshIcons();
       }
@@ -2924,7 +2960,7 @@
       }
 
       function vtClearAutofillHighlights() {
-        ['newDocTitle', 'newDocCategory', 'newDocNumber', 'newDocIssuer', 'newDocHolder', 'newDocExpiry'].forEach(id => {
+        ['newDocTitle', 'newDocCategory', 'newDocNumber', 'newDocIssuer', 'newDocExpiry'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.classList.remove('vt-autofilled');
         });
@@ -3113,8 +3149,6 @@
         const expiry = vtExtractExpiryDate(text);
         if (expiry) result.expiry = expiry;
 
-        const holder = vtExtractHolderName(text, result.docType);
-        if (holder) result.holder = holder;
 
         return result;
       }
@@ -3247,7 +3281,6 @@
           }
           applyField('newDocIssuer', parsed.issuer, 'Issuer');
           applyField('newDocExpiry', parsed.expiry, 'Expiry');
-          applyField('newDocHolder', parsed.holder, 'Holder');
 
           if (applied.length > 0) {
             vtSetOcrStatus(`✓ Auto-filled: ${applied.join(', ')} — please verify`, 100, 'success');
@@ -3340,7 +3373,7 @@
             title: document.getElementById('newDocTitle').value.trim(),
             category: document.getElementById('newDocCategory').value,
             issuer: document.getElementById('newDocIssuer').value.trim() || 'Personal Vault',
-            holder: document.getElementById('newDocHolder').value.trim() || '',
+            holder: document.getElementById('newDocHolder').value.trim() || ((state.user && state.user.user_metadata && (state.user.user_metadata.full_name || state.user.user_metadata.default_holder)) || (state.user && state.user.email ? state.user.email.split('@')[0] : '')).trim(),
             doc_number: document.getElementById('newDocNumber').value.trim() || '',
             expiry: document.getElementById('newDocExpiry').value || null,
             reminder: Boolean(document.getElementById('newDocExpiry').value),
