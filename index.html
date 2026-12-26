@@ -51,7 +51,43 @@
       from { opacity: 0; transform: translateY(12px); }
       to { opacity: 1; transform: translateY(0); }
     }
-    .chip-copy:active { transform: scale(0.96); }
+
+    /* Tactile tap / press feedback & ripple */
+    button, [role="button"], .nav-tab, .chip-copy, .fmt-btn {
+      position: relative;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease, background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+    }
+    button:active:not(:disabled), [role="button"]:active, .nav-tab:active, .chip-copy:active, .fmt-btn:active {
+      transform: scale(0.955) !important;
+      filter: brightness(0.94);
+    }
+    .vt-ripple {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      transform: scale(0);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.08) 65%, transparent 100%);
+      animation: vt-ripple-anim 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      z-index: 2;
+    }
+    html[data-theme="light"] .vt-ripple {
+      background: radial-gradient(circle, rgba(15, 23, 42, 0.16) 0%, rgba(15, 23, 42, 0.05) 65%, transparent 100%);
+    }
+    @keyframes vt-ripple-anim {
+      to {
+        transform: scale(2.8);
+        opacity: 0;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button:active:not(:disabled), [role="button"]:active, .nav-tab:active, .chip-copy:active, .fmt-btn:active {
+        transform: none !important;
+      }
+      .vt-ripple { display: none; }
+    }
+
     #tabViewport {
       overflow-x: hidden;
       overflow-y: visible;
@@ -69,7 +105,14 @@
       width: 25%;
       min-width: 0;
       flex-shrink: 0;
-      padding: 0 2px;
+      padding: 0 18px;
+      box-sizing: border-box;
+      transition: opacity 0.22s ease;
+    }
+    @media (min-width: 640px) {
+      .tab-pane {
+        padding: 0 28px;
+      }
     }
 
     :root {
@@ -547,7 +590,7 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 main-safe-bottom">
+  <main class="flex-1 w-full max-w-7xl mx-auto px-0 py-4 sm:py-6 main-safe-bottom">
     <div id="tabViewport">
       <div id="tabTrack">
     <!-- DOCUMENTS TAB -->
@@ -2993,6 +3036,74 @@
       document.getElementById('clearRedactBtn').addEventListener('click', () => { state.redactBoxes = []; updateRedactControls(); drawWatermarkPreview(); });
 
       // Export PNG / PDF / Native Share
+      async function vtLoadDocBlobForExport(doc) {
+        if (!doc || !doc.file_path) return null;
+        if (typeof isLocalPath === 'function' && isLocalPath(doc.file_path)) {
+          return await getLocalFileBlob(doc.file_path);
+        }
+        let url = state.signedUrls[doc.file_path];
+        if (!url && sb) {
+          try {
+            const { data } = await sb.storage.from(BUCKET).createSignedUrl(doc.file_path, 3600);
+            if (data && data.signedUrl) {
+              url = data.signedUrl;
+              state.signedUrls[doc.file_path] = url;
+            }
+          } catch (_) {}
+        }
+        if (!url) return null;
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        return await res.blob();
+      }
+
+      function vtStampPdfPage(p, font, fullStamp, wmOpacity, rgb, degrees) {
+        const { width, height } = p.getSize();
+        const fontSize = Math.max(14, Math.min(24, width / 25));
+        for (let y = 70; y < height; y += 190) {
+          p.drawText(fullStamp, {
+            x: 34,
+            y,
+            size: fontSize,
+            font,
+            color: rgb(0.86, 0.15, 0.15),
+            opacity: wmOpacity,
+            rotate: degrees(24)
+          });
+        }
+      }
+
+      async function vtBlobToJpegBytes(blob) {
+        const objUrl = URL.createObjectURL(blob);
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const i = new Image();
+            i.onload = () => resolve(i);
+            i.onerror = () => reject(new Error('Image decode failed'));
+            i.src = objUrl;
+          });
+          const maxDim = 1654; // ~A4 @ 200dpi crisp & compact
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = c.toDataURL('image/jpeg', 0.88);
+          return await fetch(dataUrl).then(r => r.arrayBuffer());
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      }
+
       async function buildProtectedPdfBytes() {
         const { PDFDocument, rgb, degrees, StandardFonts } = window.PDFLib;
         const docs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
@@ -3001,29 +3112,88 @@
         const includeDate = document.getElementById('toggleDateStamp').checked;
         const wmOpacity = (parseInt(document.getElementById('watermarkOpacity').value, 10) || 30) / 100;
         const fullStamp = includeDate ? `${wmTextRaw.toUpperCase()}  •  ${TODAY_LABEL.toUpperCase()}` : wmTextRaw.toUpperCase();
+        const isSingleDoc = docs.length === 1;
 
         const merged = await PDFDocument.create();
         const font = await merged.embedFont(StandardFonts.HelveticaBold);
-        let addedRealPdf = false;
-        for (const doc of docs) {
-          const url = doc.file_path ? state.signedUrls[doc.file_path] : null;
-          if (doc.file_type === 'application/pdf' && url) {
-            const bytes = await fetch(url).then(r => r.arrayBuffer());
-            const srcPdf = await PDFDocument.load(bytes);
-            const pages = await merged.copyPages(srcPdf, srcPdf.getPageIndices());
-            pages.forEach(p => {
-              if (wmOn) {
-                const { width, height } = p.getSize();
-                for (let y = 100; y < height; y += 210) {
-                  p.drawText(fullStamp, { x: 40, y, size: Math.max(16, Math.min(26, width / 24)), font, color: rgb(0.86, 0.15, 0.15), opacity: wmOpacity, rotate: degrees(24) });
-                }
-              }
-              merged.addPage(p);
-            });
-            addedRealPdf = true;
-          }
+        const fontRegular = await merged.embedFont(StandardFonts.Helvetica);
+
+        // If single non-PDF doc with user redactions/live preview canvas, use wmCanvas directly so redactions are preserved
+        if (isSingleDoc && docs[0].file_type !== 'application/pdf' && typeof wmCanvas !== 'undefined' && wmCanvas.width > 0) {
+          const pngBytes = await fetch(wmCanvas.toDataURL('image/png')).then(r => r.arrayBuffer());
+          const pngImg = await merged.embedPng(pngBytes);
+          const page = merged.addPage([pngImg.width, pngImg.height]);
+          page.drawImage(pngImg, { x: 0, y: 0, width: pngImg.width, height: pngImg.height });
+          return merged.save();
         }
-        if (!addedRealPdf) {
+
+        const A4_W = 595.28, A4_H = 841.89, MARGIN = 28;
+        for (const doc of docs) {
+          const isPdf = doc.file_type === 'application/pdf' || (doc.file_path && doc.file_path.toLowerCase().endsWith('.pdf'));
+          let blob = null;
+          try { blob = await vtLoadDocBlobForExport(doc); } catch (_) { blob = null; }
+
+          if (isPdf && blob) {
+            try {
+              const bytes = await blob.arrayBuffer();
+              const srcPdf = await PDFDocument.load(bytes);
+              const pages = await merged.copyPages(srcPdf, srcPdf.getPageIndices());
+              pages.forEach(p => {
+                if (wmOn) vtStampPdfPage(p, font, fullStamp, wmOpacity, rgb, degrees);
+                merged.addPage(p);
+              });
+              continue;
+            } catch (_) {}
+          }
+
+          if (blob && !isPdf) {
+            try {
+              const jpgBytes = await vtBlobToJpegBytes(blob);
+              const jpgImg = await merged.embedJpg(jpgBytes);
+              const landscape = jpgImg.width > jpgImg.height;
+              const pageW = landscape ? A4_H : A4_W;
+              const pageH = landscape ? A4_W : A4_H;
+              const page = merged.addPage([pageW, pageH]);
+              const maxW = pageW - MARGIN * 2;
+              const maxH = pageH - MARGIN * 2 - 22;
+              const ratio = Math.min(maxW / jpgImg.width, maxH / jpgImg.height);
+              const drawW = jpgImg.width * ratio;
+              const drawH = jpgImg.height * ratio;
+              const x = (pageW - drawW) / 2;
+              const y = (pageH - drawH) / 2 - 8;
+              page.drawText(String(doc.title || 'Document').slice(0, 70), {
+                x: MARGIN,
+                y: pageH - 22,
+                size: 11,
+                font,
+                color: rgb(0.06, 0.09, 0.16)
+              });
+              page.drawImage(jpgImg, { x, y, width: drawW, height: drawH });
+              if (wmOn) vtStampPdfPage(page, font, fullStamp, wmOpacity, rgb, degrees);
+              continue;
+            } catch (_) {}
+          }
+
+          // Metadata-only fallback card page so no doc in a pack is silently dropped
+          const cardPage = merged.addPage([A4_W, 380]);
+          cardPage.drawRectangle({ x: 24, y: 24, width: A4_W - 48, height: 332, color: rgb(0.96, 0.98, 0.99), borderColor: rgb(0.8, 0.85, 0.9), borderWidth: 1 });
+          cardPage.drawText(String(doc.title || 'Document'), { x: 48, y: 310, size: 20, font, color: rgb(0.06, 0.09, 0.16) });
+          const lines = [
+            `Category: ${doc.category || 'Personal'}`,
+            `Issuer: ${doc.issuer || 'Personal Vault'}`,
+            doc.holder ? `Holder: ${doc.holder}` : null,
+            doc.doc_number ? `ID Number: ${doc.doc_number}` : null,
+            doc.expiry ? `Expiry: ${doc.expiry}` : null
+          ].filter(Boolean);
+          let ly = 266;
+          for (const line of lines) {
+            cardPage.drawText(line, { x: 48, y: ly, size: 13, font: fontRegular, color: rgb(0.2, 0.25, 0.33) });
+            ly -= 28;
+          }
+          if (wmOn) vtStampPdfPage(cardPage, font, fullStamp, wmOpacity, rgb, degrees);
+        }
+
+        if (merged.getPageCount() === 0) {
           const pngBytes = await fetch(wmCanvas.toDataURL('image/png')).then(r => r.arrayBuffer());
           const pngImg = await merged.embedPng(pngBytes);
           const page = merged.addPage([pngImg.width, pngImg.height]);
@@ -3649,6 +3819,36 @@
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
     }
+  </script>
+
+  <script id="vt-tap-ripple-script">
+    (function () {
+      function spawnRipple(target, clientX, clientY) {
+        if (!target || target.disabled) return;
+        const rect = target.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const size = Math.max(rect.width, rect.height);
+        const ripple = document.createElement('span');
+        ripple.className = 'vt-ripple';
+        ripple.style.width = size + 'px';
+        ripple.style.height = size + 'px';
+        ripple.style.left = (clientX - rect.left - size / 2) + 'px';
+        ripple.style.top = (clientY - rect.top - size / 2) + 'px';
+        target.appendChild(ripple);
+        setTimeout(() => ripple.remove(), 500);
+        if (navigator.vibrate) {
+          try { navigator.vibrate(6); } catch (_) {}
+        }
+      }
+
+      document.addEventListener('pointerdown', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('button, [role="button"], .nav-tab, .chip-copy, .fmt-btn') : null;
+        if (!btn) return;
+        // Skip ripple inside fixed/absolute decorative containers that shouldn't clip awkwardly
+        if (btn.id === 'wmCanvas') return;
+        spawnRipple(btn, e.clientX, e.clientY);
+      }, { passive: true });
+    })();
   </script>
 </body>
 </html>
