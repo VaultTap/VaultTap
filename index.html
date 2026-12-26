@@ -1644,9 +1644,13 @@
           const qs = (location.search || '').replace(/^\?/, '');
           const p = new URLSearchParams(raw || qs);
           const pt = p.get('provider_token');
+          const prt = p.get('provider_refresh_token');
           if (pt) {
             localStorage.setItem('vt_gdrive_provider_token', pt);
             localStorage.setItem('vt_gdrive_provider_exp', String(Date.now() + 55 * 60 * 1000));
+          }
+          if (prt) {
+            localStorage.setItem('vt_gdrive_pending_rt', prt);
           }
         } catch (_) {}
       })();
@@ -1982,6 +1986,8 @@
         document.body.style.overflow = '';
         renderAll();
         await syncFromCloud();
+        await vtFlushPendingRefreshToken();
+        await vtEnsureDriveToken();
         vtRefreshDriveStatusUi();
         const _restored = await vtDriveRestoreBackup({ onlyIfMissing: true, silent: true });
         if (!_restored) setTimeout(() => { if (typeof vtMaybePromptDriveBackupAfterLogin === 'function') vtMaybePromptDriveBackupAfterLogin(); }, 600);
@@ -2013,7 +2019,7 @@
             if (isNative && capBrowser) {
               const { data, error } = await sb.auth.signInWithOAuth({
                 provider: 'google',
-                options: { redirectTo: OAUTH_DEEP_LINK, skipBrowserRedirect: true, scopes: 'https://www.googleapis.com/auth/drive.appdata' }
+                options: { redirectTo: OAUTH_DEEP_LINK, skipBrowserRedirect: true, scopes: 'https://www.googleapis.com/auth/drive.appdata', queryParams: { access_type: 'offline', prompt: 'consent' } }
               });
               if (error) throw error;
               if (!data || !data.url) throw new Error('Could not start Google sign-in.');
@@ -2021,7 +2027,7 @@
             } else {
               const { error } = await sb.auth.signInWithOAuth({
                 provider: 'google',
-                options: { redirectTo: PUBLIC_LINK_BASE, scopes: 'https://www.googleapis.com/auth/drive.appdata' }
+                options: { redirectTo: PUBLIC_LINK_BASE, scopes: 'https://www.googleapis.com/auth/drive.appdata', queryParams: { access_type: 'offline', prompt: 'consent' } }
               });
               if (error) throw error;
             }
@@ -2048,12 +2054,16 @@
             const access_token = parsed.searchParams.get('access_token');
             const refresh_token = parsed.searchParams.get('refresh_token');
             const provider_token = parsed.searchParams.get('provider_token');
+            const provider_refresh_token = parsed.searchParams.get('provider_refresh_token');
             const code = parsed.searchParams.get('code');
             if (provider_token) {
               try {
                 localStorage.setItem('vt_gdrive_provider_token', provider_token);
                 localStorage.setItem('vt_gdrive_provider_exp', String(Date.now() + 55 * 60 * 1000));
               } catch (_) {}
+            }
+            if (provider_refresh_token) {
+              try { localStorage.setItem('vt_gdrive_pending_rt', provider_refresh_token); } catch (_) {}
             }
             const errDesc = parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
             if (errDesc) throw new Error(decodeURIComponent(errDesc.replace(/\+/g, ' ')));
@@ -5542,12 +5552,80 @@
       let vtDriveBackupTimer = null;
       let vtDriveBusy = false;
 
-      function vtSaveDriveTokenFromSession(session) {
-        if (!session || !session.provider_token) return;
+      const VT_DRIVE_PENDING_RT_KEY = 'vt_gdrive_pending_rt';
+      let vtDriveMintPromise = null;
+
+      async function vtGetSupabaseJwt() {
+        if (!sb) return null;
         try {
-          localStorage.setItem(VT_DRIVE_TOKEN_KEY, session.provider_token);
-          localStorage.setItem(VT_DRIVE_TOKEN_EXP_KEY, String(Date.now() + 50 * 60 * 1000));
+          const { data } = await sb.auth.getSession();
+          return (data && data.session && data.session.access_token) ? data.session.access_token : null;
+        } catch (_) { return null; }
+      }
+
+      async function vtCallDriveTokenFn(payload) {
+        const jwt = await vtGetSupabaseJwt();
+        if (!jwt) return null;
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/gdrive-token`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${jwt}`,
+            'apikey': SUPABASE_KEY
+          },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      }
+
+      async function vtFlushPendingRefreshToken() {
+        let rt = null;
+        try { rt = localStorage.getItem(VT_DRIVE_PENDING_RT_KEY); } catch (_) {}
+        if (!rt || !state.user) return;
+        try {
+          const out = await vtCallDriveTokenFn({ action: 'save', refresh_token: rt });
+          if (out && out.ok) {
+            localStorage.removeItem(VT_DRIVE_PENDING_RT_KEY);
+          }
         } catch (_) {}
+      }
+
+      async function vtEnsureDriveToken() {
+        const cached = vtGetDriveToken();
+        if (cached) return cached;
+        if (vtDriveMintPromise) return vtDriveMintPromise;
+        vtDriveMintPromise = (async () => {
+          try {
+            const out = await vtCallDriveTokenFn({ action: 'mint' });
+            if (out && out.access_token) {
+              const ttl = Math.max(300, (out.expires_in || 3500) - 120) * 1000;
+              try {
+                localStorage.setItem(VT_DRIVE_TOKEN_KEY, out.access_token);
+                localStorage.setItem(VT_DRIVE_TOKEN_EXP_KEY, String(Date.now() + ttl));
+              } catch (_) {}
+              vtRefreshDriveStatusUi();
+              return out.access_token;
+            }
+          } catch (_) {}
+          return null;
+        })();
+        try { return await vtDriveMintPromise; }
+        finally { vtDriveMintPromise = null; }
+      }
+
+      function vtSaveDriveTokenFromSession(session) {
+        if (!session) return;
+        if (session.provider_token) {
+          try {
+            localStorage.setItem(VT_DRIVE_TOKEN_KEY, session.provider_token);
+            localStorage.setItem(VT_DRIVE_TOKEN_EXP_KEY, String(Date.now() + 55 * 60 * 1000));
+          } catch (_) {}
+        }
+        if (session.provider_refresh_token) {
+          try { localStorage.setItem(VT_DRIVE_PENDING_RT_KEY, session.provider_refresh_token); } catch (_) {}
+          if (state.user) vtFlushPendingRefreshToken();
+        }
       }
 
       function vtGetDriveToken() {
@@ -5623,7 +5701,8 @@
       async function vtDriveUploadBackup(opts = {}) {
         const silent = Boolean(opts.silent);
         if (vtDriveBusy || !state.user) return false;
-        const token = vtGetDriveToken();
+        await vtFlushPendingRefreshToken();
+        const token = await vtEnsureDriveToken();
         if (!token) {
           vtRefreshDriveStatusUi();
           if (!silent) showToast('Tap Reconnect Google to enable Drive backup.', 'warning');
@@ -5697,7 +5776,8 @@
         const onlyIfMissing = Boolean(opts.onlyIfMissing);
         const silent = Boolean(opts.silent);
         if (vtDriveBusy || !state.user) return 0;
-        const token = vtGetDriveToken();
+        await vtFlushPendingRefreshToken();
+        const token = await vtEnsureDriveToken();
         if (!token) {
           vtRefreshDriveStatusUi();
           if (!silent) showToast('Tap Reconnect Google first.', 'warning');
