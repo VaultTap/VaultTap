@@ -1651,6 +1651,7 @@
           }
           if (prt) {
             localStorage.setItem('vt_gdrive_pending_rt', prt);
+            localStorage.setItem('vt_gdrive_diag', 'rt_received');
           }
         } catch (_) {}
       })();
@@ -2063,7 +2064,9 @@
               } catch (_) {}
             }
             if (provider_refresh_token) {
-              try { localStorage.setItem('vt_gdrive_pending_rt', provider_refresh_token); } catch (_) {}
+              try { localStorage.setItem('vt_gdrive_pending_rt', provider_refresh_token); localStorage.setItem('vt_gdrive_diag', 'rt_received'); } catch (_) {}
+            } else {
+              try { localStorage.setItem('vt_gdrive_diag', 'no_rt_from_google'); } catch (_) {}
             }
             const errDesc = parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
             if (errDesc) throw new Error(decodeURIComponent(errDesc.replace(/\+/g, ' ')));
@@ -5565,7 +5568,10 @@
 
       async function vtCallDriveTokenFn(payload) {
         const jwt = await vtGetSupabaseJwt();
-        if (!jwt) return null;
+        if (!jwt) {
+          try { localStorage.setItem('vt_gdrive_diag', 'no_jwt'); } catch (_) {}
+          return null;
+        }
         const res = await fetch(`${SUPABASE_URL}/functions/v1/gdrive-token`, {
           method: 'POST',
           headers: {
@@ -5575,7 +5581,13 @@
           },
           body: JSON.stringify(payload)
         });
-        if (!res.ok) return null;
+        if (!res.ok) {
+          let errTxt = '';
+          try { errTxt = await res.text(); } catch (_) {}
+          try { localStorage.setItem('vt_gdrive_diag', `fn_${res.status}:${errTxt.slice(0, 60)}`); } catch (_) {}
+          console.warn('gdrive-token failed:', res.status, errTxt);
+          return { __error: true, status: res.status, detail: errTxt };
+        }
         return await res.json();
       }
 
@@ -5587,8 +5599,14 @@
           const out = await vtCallDriveTokenFn({ action: 'save', refresh_token: rt });
           if (out && out.ok) {
             localStorage.removeItem(VT_DRIVE_PENDING_RT_KEY);
+            try { localStorage.setItem('vt_gdrive_diag', 'saved_ok'); } catch (_) {}
+            if (typeof showToast === 'function') showToast('Permanent Google Drive sync saved!', 'success');
+          } else if (out && out.__error) {
+            if (typeof showToast === 'function') showToast(`Drive save error (${out.status})`, 'warning');
           }
-        } catch (_) {}
+        } catch (err) {
+          try { localStorage.setItem('vt_gdrive_diag', 'save_net_err'); } catch (_) {}
+        }
       }
 
       async function vtEnsureDriveToken() {
