@@ -866,6 +866,9 @@
             <i data-lucide="send" class="w-4 h-4"></i>
             <span>Safe Send</span>
           </button>
+          <button id="detailEditBtn" type="button" title="Edit document" class="w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition shrink-0">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
+          </button>
           <button id="detailDeleteBtn" title="Delete document" class="w-10 h-10 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition shrink-0">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
@@ -881,8 +884,8 @@
       <div class="sheet-handle sm:hidden shrink-0"></div>
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <div>
-          <h2 class="font-bold text-slate-900 text-base">Add Document to Vault</h2>
-          <p class="text-xs text-slate-500">Saved privately on your device. Edit &amp; crop before saving.</p>
+          <h2 id="addModalTitle" class="font-bold text-slate-900 text-base">Add Document to Vault</h2>
+          <p id="addModalSubtitle" class="text-xs text-slate-500">Saved privately on your device. Edit &amp; crop before saving.</p>
         </div>
         <button data-close="addModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -1549,6 +1552,7 @@
         exportQuality: 85,
         pdfFirstPageImg: null,
         detailDocId: null,
+        editingDocId: null,
         editingPackId: null,
         viewerDocId: null,
         viewerZoom: 1,
@@ -1665,6 +1669,7 @@
         if (!el) return;
         el.classList.add('hidden');
         if (id === 'createPackModal') state.editingPackId = null;
+        if (id === 'addModal') state.editingDocId = null;
         for (let i = vtModalStack.length - 1; i >= 0; i--) {
           if (vtModalStack[i].id === id) {
             const entry = vtModalStack.splice(i, 1)[0];
@@ -2882,7 +2887,12 @@
 
       // Add Document (with Preview + optional Crop & Edit before saving on device!)
       document.getElementById('openAddModalBtn').addEventListener('click', () => {
+        state.editingDocId = null;
         state.pendingFile = null;
+        document.getElementById('addDocForm').reset();
+        document.getElementById('addModalTitle').textContent = 'Add Document to Vault';
+        document.getElementById('addModalSubtitle').textContent = 'Saved privately on your device. Edit & crop before saving.';
+        document.getElementById('saveDocSubmitBtn').textContent = 'Save to Vault';
         document.getElementById('newDocFileInput').value = '';
         document.getElementById('uploadFileStatus').textContent = 'Optional — upload a real JPG, PNG, or PDF.';
         clearPendingPreview();
@@ -2911,9 +2921,15 @@
         if (!sb || !state.user) return;
         const btn = document.getElementById('saveDocSubmitBtn');
         btn.disabled = true;
-        btn.textContent = 'Saving...';
+        const isEditing = Boolean(state.editingDocId);
+        const existingDoc = isEditing ? state.docs.find(d => d.id === state.editingDocId) : null;
+        btn.textContent = isEditing ? 'Updating...' : 'Saving...';
         try {
-          let file_path = null, file_type = null, file_size = 'Card';
+          let file_path = existingDoc ? existingDoc.file_path : null;
+          let file_type = existingDoc ? existingDoc.file_type : null;
+          let file_size = existingDoc ? existingDoc.file_size : 'Card';
+          const oldFilePath = existingDoc ? existingDoc.file_path : null;
+
           if (state.pendingFile) {
             const f = state.pendingFile;
             const safeName = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -2923,8 +2939,8 @@
             await saveLocalFile(file_path, f, file_type);
             state.signedUrls[file_path] = URL.createObjectURL(f);
           }
+
           const payload = {
-            user_id: state.user.id,
             title: document.getElementById('newDocTitle').value.trim(),
             category: document.getElementById('newDocCategory').value,
             issuer: document.getElementById('newDocIssuer').value.trim() || 'Personal Vault',
@@ -2936,19 +2952,31 @@
             file_type,
             file_size
           };
-          const { error: dbErr } = await sb.from('documents').insert(payload);
-          if (dbErr) throw dbErr;
+
+          if (isEditing) {
+            const { error: dbErr } = await sb.from('documents').update(payload).eq('id', state.editingDocId);
+            if (dbErr) throw dbErr;
+            if (state.pendingFile && oldFilePath && oldFilePath !== file_path) {
+              if (isLocalPath(oldFilePath)) await deleteLocalFile(oldFilePath);
+              else try { await sb.storage.from(BUCKET).remove([oldFilePath]); } catch (_) {}
+            }
+          } else {
+            const { error: dbErr } = await sb.from('documents').insert({ ...payload, user_id: state.user.id });
+            if (dbErr) throw dbErr;
+          }
+
           e.target.reset();
+          state.editingDocId = null;
           state.pendingFile = null;
           clearPendingPreview();
           closeModal('addModal');
           await syncFromCloud();
-          showToast('Saved on your device!', 'success');
+          showToast(isEditing ? 'Document updated!' : 'Saved on your device!', 'success');
         } catch (err) {
-          showToast(err.message || 'Upload failed', 'warning');
+          showToast(err.message || (isEditing ? 'Update failed' : 'Upload failed'), 'warning');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Save to Vault';
+          btn.textContent = state.editingDocId ? 'Save Changes' : 'Save to Vault';
         }
       });
 
@@ -2993,6 +3021,55 @@
         const doc = state.docs.find(d => d.id === state.detailDocId);
         closeModal('detailModal');
         if (doc) openSendStudio([doc.id], doc.title);
+      });
+
+      document.getElementById('detailEditBtn').addEventListener('click', () => {
+        const doc = state.docs.find(d => d.id === state.detailDocId);
+        if (!doc) return;
+        closeModal('detailModal');
+        state.editingDocId = doc.id;
+        state.pendingFile = null;
+        document.getElementById('newDocFileInput').value = '';
+        document.getElementById('addModalTitle').textContent = 'Edit Document';
+        document.getElementById('addModalSubtitle').textContent = 'Rename or update details. Optionally replace or crop the file.';
+        document.getElementById('saveDocSubmitBtn').textContent = 'Save Changes';
+        document.getElementById('newDocTitle').value = doc.title || '';
+        document.getElementById('newDocCategory').value = doc.category || 'Identity';
+        document.getElementById('newDocExpiry').value = doc.expiry || '';
+        document.getElementById('newDocNumber').value = doc.doc_number || '';
+        document.getElementById('newDocIssuer').value = doc.issuer || '';
+        document.getElementById('newDocHolder').value = doc.holder || '';
+
+        clearPendingPreview();
+        // Show existing attached file preview if available
+        const existingUrl = doc.file_path ? state.signedUrls[doc.file_path] : null;
+        if (doc.file_path && existingUrl) {
+          const isImg = (doc.file_type && doc.file_type.startsWith('image/')) || /\.(jpe?g|png|webp|bmp|gif)$/i.test(doc.file_path || '');
+          document.getElementById('uploadEmptyState').classList.add('hidden');
+          document.getElementById('uploadPreviewWrap').classList.remove('hidden');
+          document.getElementById('uploadPreviewName').textContent = (doc.title || 'Current file') + ' (saved)';
+          document.getElementById('uploadPreviewMetaPill').textContent = doc.file_size || 'Saved';
+          const imgEl = document.getElementById('uploadPreviewImg');
+          const pdfBadge = document.getElementById('uploadPreviewPdfBadge');
+          const editImgBtn = document.getElementById('openImageEditorBtn');
+          if (isImg) {
+            imgEl.onload = () => {
+              document.getElementById('uploadPreviewMetaPill').textContent = `${imgEl.naturalWidth}×${imgEl.naturalHeight} • ${doc.file_size || 'Saved'}`;
+            };
+            imgEl.src = existingUrl;
+            imgEl.classList.remove('hidden');
+            pdfBadge.classList.add('hidden');
+            editImgBtn.classList.add('hidden');
+            editImgBtn.classList.remove('inline-flex');
+          } else {
+            imgEl.classList.add('hidden');
+            pdfBadge.classList.remove('hidden');
+            editImgBtn.classList.add('hidden');
+            editImgBtn.classList.remove('inline-flex');
+          }
+        }
+        openModal('addModal');
+        refreshIcons();
       });
 
       document.getElementById('detailDeleteBtn').addEventListener('click', async () => {
@@ -3985,30 +4062,64 @@
         }
       }
 
-      // Two-finger pinch-to-zoom + double-tap zoom inside Document Viewer
+      // Focal-point two-finger pinch-to-zoom + double-tap zoom inside Document Viewer
       (function initDvPinchZoom() {
         const dvBody = document.getElementById('dvBody');
         if (!dvBody) return;
         let pinchStartDist = 0;
         let pinchStartZoom = 1;
+        let lastMid = null;
         let lastTapTime = 0;
 
         function getTouchDist(touches) {
-          const dx = touches[0].clientX - touches[1].clientX;
-          const dy = touches[0].clientY - touches[1].clientY;
-          return Math.hypot(dx, dy);
+          return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+        }
+
+        function getTouchMid(touches, rect) {
+          return {
+            x: (touches[0].clientX + touches[1].clientX) / 2 - rect.left,
+            y: (touches[0].clientY + touches[1].clientY) / 2 - rect.top
+          };
+        }
+
+        function zoomAroundPoint(newZoom, focalX, focalY, skipTransition = true) {
+          const oldZoom = state.viewerZoom || 1;
+          const clamped = Math.round(Math.max(1, Math.min(4, newZoom)) * 100) / 100;
+          if (clamped === oldZoom) return;
+
+          // Capture the exact document coordinate under the user's fingers BEFORE scaling
+          const contentX = (dvBody.scrollLeft + focalX) / oldZoom;
+          const contentY = (dvBody.scrollTop + focalY) / oldZoom;
+
+          state.viewerZoom = clamped;
+          applyViewerZoom(skipTransition);
+
+          // Force layout read & keep the exact same point pinned between the fingers
+          void dvBody.offsetWidth;
+          if (clamped === 1) {
+            dvBody.scrollLeft = 0;
+            dvBody.scrollTop = Math.max(0, contentY - focalY);
+          } else {
+            dvBody.scrollLeft = Math.max(0, contentX * clamped - focalX);
+            dvBody.scrollTop = Math.max(0, contentY * clamped - focalY);
+          }
         }
 
         dvBody.addEventListener('touchstart', (e) => {
           if (e.touches.length === 2) {
+            const rect = dvBody.getBoundingClientRect();
             pinchStartDist = getTouchDist(e.touches);
             pinchStartZoom = state.viewerZoom || 1;
+            lastMid = getTouchMid(e.touches, rect);
             e.preventDefault();
           } else if (e.touches.length === 1) {
             const now = Date.now();
             if (now - lastTapTime < 280) {
-              state.viewerZoom = state.viewerZoom > 1.25 ? 1 : 2.2;
-              applyViewerZoom(false);
+              const rect = dvBody.getBoundingClientRect();
+              const fx = e.touches[0].clientX - rect.left;
+              const fy = e.touches[0].clientY - rect.top;
+              const target = state.viewerZoom > 1.25 ? 1 : 2.2;
+              zoomAroundPoint(target, fx, fy, true);
               e.preventDefault();
               lastTapTime = 0;
             } else {
@@ -4020,16 +4131,25 @@
         dvBody.addEventListener('touchmove', (e) => {
           if (e.touches.length === 2 && pinchStartDist > 0) {
             e.preventDefault();
+            const rect = dvBody.getBoundingClientRect();
+            const mid = getTouchMid(e.touches, rect);
             const ratio = getTouchDist(e.touches) / pinchStartDist;
-            const next = Math.max(1, Math.min(4, pinchStartZoom * ratio));
-            state.viewerZoom = Math.round(next * 100) / 100;
-            applyViewerZoom(true);
+            const nextZoom = pinchStartZoom * ratio;
+
+            // Pan along with two-finger drift as well as zooming around the midpoint
+            if (lastMid) {
+              dvBody.scrollLeft -= (mid.x - lastMid.x);
+              dvBody.scrollTop -= (mid.y - lastMid.y);
+            }
+            zoomAroundPoint(nextZoom, mid.x, mid.y, true);
+            lastMid = mid;
           }
         }, { passive: false });
 
         const endPinch = (e) => {
           if (e.touches.length < 2) {
             pinchStartDist = 0;
+            lastMid = null;
           }
         };
         dvBody.addEventListener('touchend', endPinch);
