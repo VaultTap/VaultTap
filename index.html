@@ -544,6 +544,38 @@
     </div>
   </div>
 
+
+  <!-- Offline Mode Popup -->
+  <div id="vtOfflineModal" class="hidden fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+    <div class="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center shrink-0">
+          <i data-lucide="wifi-off" class="w-5 h-5 text-amber-500"></i>
+        </div>
+        <div class="min-w-0">
+          <h3 class="text-sm font-extrabold text-slate-900">You're Offline</h3>
+          <p class="text-xs text-slate-500 mt-1 leading-relaxed">No internet connection detected. You can still view, zoom, and copy your saved on-device documents offline — Drive backup and Safe Links resume when you're back online.</p>
+        </div>
+      </div>
+      <div class="space-y-2">
+        <button type="button" id="vtOfflineContinueBtn" class="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
+          <span>Continue Offline</span>
+        </button>
+        <button type="button" id="vtOfflineWifiBtn" class="w-full h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+          <span>Turn on Data / Wi-Fi</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subtle Offline Pill when user chooses Continue Offline -->
+  <button type="button" id="vtOfflinePill" class="hidden fixed left-1/2 -translate-x-1/2 z-[55] px-3 py-1 rounded-full bg-amber-500/95 text-slate-950 text-[11px] font-bold shadow-lg inline-flex items-center gap-1.5" style="top: calc(env(safe-area-inset-top, 0px) + 8px);">
+    <i data-lucide="wifi-off" class="w-3 h-3"></i>
+    <span>Offline Mode • Tap to reconnect</span>
+  </button>
+
   <!-- Post-Google-Login Drive Backup Prompt -->
   <div id="vtDrivePromptModal" class="hidden fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
     <div class="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4">
@@ -1987,6 +2019,7 @@
         document.body.style.overflow = '';
         renderAll();
         await syncFromCloud();
+        vtSaveOfflineSnapshot();
         await vtFlushPendingRefreshToken();
         await vtEnsureDriveToken();
         vtRefreshDriveStatusUi();
@@ -5527,7 +5560,7 @@
           text.textContent = 'Syncing vault…';
           setVisual(THRESHOLD + 6, true);
           try {
-            if (typeof syncFromCloud === 'function') await syncFromCloud();
+            if (typeof syncFromCloud === 'function') { await syncFromCloud(); vtSaveOfflineSnapshot(); }
             text.textContent = '✓ Vault updated';
             if (navigator.vibrate) try { navigator.vibrate(6); } catch (_) {}
           } catch (_) {
@@ -5954,6 +5987,110 @@
         if (ok) vtRefreshDriveStatusUi();
       });
 
+
+      // --- Offline-First Cache & Connection Popup ---
+      const VT_OFFLINE_CACHE_KEY = 'vt_offline_cache_v1';
+      let vtOfflineDismissed = false;
+
+      function vtSaveOfflineSnapshot() {
+        if (!state.user) return;
+        try {
+          const snap = {
+            saved_at: Date.now(),
+            user: {
+              id: state.user.id,
+              email: state.user.email || '',
+              user_metadata: state.user.user_metadata || {}
+            },
+            docs: state.docs || [],
+            packs: state.packs || []
+          };
+          localStorage.setItem(VT_OFFLINE_CACHE_KEY, JSON.stringify(snap));
+        } catch (_) {}
+      }
+
+      function vtLoadOfflineSnapshot() {
+        try {
+          const raw = localStorage.getItem(VT_OFFLINE_CACHE_KEY);
+          if (!raw) return null;
+          const snap = JSON.parse(raw);
+          return (snap && snap.user && Array.isArray(snap.docs)) ? snap : null;
+        } catch (_) { return null; }
+      }
+
+      function vtShowOfflinePopup() {
+        const modal = document.getElementById('vtOfflineModal');
+        const pill = document.getElementById('vtOfflinePill');
+        if (pill) pill.classList.remove('hidden');
+        if (!modal || vtOfflineDismissed) return;
+        modal.classList.remove('hidden');
+        if (typeof refreshIcons === 'function') refreshIcons();
+      }
+
+      function vtHideOfflinePopup(markDismissed = false) {
+        const modal = document.getElementById('vtOfflineModal');
+        if (modal) modal.classList.add('hidden');
+        if (markDismissed) vtOfflineDismissed = true;
+      }
+
+      document.getElementById('vtOfflineContinueBtn')?.addEventListener('click', () => {
+        vtHideOfflinePopup(true);
+        const snap = vtLoadOfflineSnapshot();
+        if (!state.user && snap) {
+          state.user = snap.user;
+          state.docs = snap.docs || [];
+          state.packs = snap.packs || [];
+          state.isLoadingCloud = false;
+          hydrateProfileUi(state.user);
+          applyGreeting((state.user.user_metadata && state.user.user_metadata.full_name) || state.user.email.split('@')[0] || 'User');
+          document.getElementById('authScreen')?.classList.add('hidden');
+          document.body.style.overflow = '';
+          renderAll();
+        }
+        showToast('Continuing in Offline Mode', 'info');
+      });
+
+      document.getElementById('vtOfflineWifiBtn')?.addEventListener('click', () => {
+        // Try opening Android internet panel intent, and also guide user clearly
+        try {
+          const cap = window.Capacitor;
+          if (cap && cap.isNativePlatform && cap.isNativePlatform()) {
+            window.location.href = 'intent:#Intent;action=android.settings.WIFI_SETTINGS;end';
+          }
+        } catch (_) {}
+        showToast('Swipe down from the top of your screen to turn on Wi-Fi or Mobile Data.', 'info');
+      });
+
+      document.getElementById('vtOfflinePill')?.addEventListener('click', () => {
+        if (navigator.onLine) {
+          document.getElementById('vtOfflinePill')?.classList.add('hidden');
+          if (typeof syncFromCloud === 'function' && state.user) {
+            syncFromCloud().then(() => showToast('Back online — vault synced!', 'success'));
+          }
+        } else {
+          vtOfflineDismissed = false;
+          vtShowOfflinePopup();
+        }
+      });
+
+      window.addEventListener('offline', () => {
+        vtOfflineDismissed = false;
+        vtShowOfflinePopup();
+      });
+
+      window.addEventListener('online', () => {
+        vtOfflineDismissed = false;
+        vtHideOfflinePopup(false);
+        document.getElementById('vtOfflinePill')?.classList.add('hidden');
+        if (state.user && typeof syncFromCloud === 'function') {
+          syncFromCloud().then(() => {
+            vtSaveOfflineSnapshot();
+            if (typeof vtRefreshDriveStatusUi === 'function') vtRefreshDriveStatusUi();
+            showToast('Back online — vault synced!', 'success');
+          }).catch(() => {});
+        }
+      });
+
       (async function boot() {
         try {
           const params = new URLSearchParams(location.search);
@@ -5963,6 +6100,25 @@
             return;
           }
           switchTab('docs', { instant: true });
+          // Check offline status immediately on boot
+          if (!navigator.onLine) {
+            const snap = vtLoadOfflineSnapshot();
+            if (snap) {
+              state.user = snap.user;
+              state.docs = snap.docs || [];
+              state.packs = snap.packs || [];
+              state.isLoadingCloud = false;
+              hydrateProfileUi(state.user);
+              applyGreeting((state.user.user_metadata && state.user.user_metadata.full_name) || state.user.email.split('@')[0] || 'User');
+              document.getElementById('authScreen')?.classList.add('hidden');
+              document.body.style.overflow = '';
+              renderAll();
+            } else {
+              showAuthScreen();
+            }
+            vtShowOfflinePopup();
+            return;
+          }
           if (!sb) return showAuthScreen();
           const { data } = await sb.auth.getSession();
           if (data && data.session && data.session.user) {
