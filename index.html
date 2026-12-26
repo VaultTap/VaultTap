@@ -544,6 +544,29 @@
     </div>
   </div>
 
+  <!-- Post-Google-Login Drive Backup Prompt -->
+  <div id="vtDrivePromptModal" class="hidden fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+    <div class="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+          <i data-lucide="cloud-upload" class="w-5 h-5 text-emerald-600"></i>
+        </div>
+        <div class="min-w-0">
+          <h3 class="text-sm font-extrabold text-slate-900">Back Up to Google Drive</h3>
+          <p class="text-xs text-slate-500 mt-1 leading-relaxed">Save your documents privately inside your own Google Drive app folder so they auto-restore after any reinstall. Free &amp; 0 bytes on our servers.</p>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" id="vtDrivePromptLaterBtn" class="flex-1 h-10 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">Not Now</button>
+        <button type="button" id="vtDrivePromptBackupBtn" class="flex-1 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+          <span>Back Up Now</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+
 
   <script>
     (() => {
@@ -1595,6 +1618,19 @@
         for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
         return 'fb-' + (h >>> 0).toString(16);
       }
+            // Capture Google provider_token from URL hash before Supabase clears it (Web/PWA)
+      (function() {
+        try {
+          const raw = (location.hash || '').replace(/^#/, '');
+          const qs = (location.search || '').replace(/^\?/, '');
+          const p = new URLSearchParams(raw || qs);
+          const pt = p.get('provider_token');
+          if (pt) {
+            localStorage.setItem('vt_gdrive_provider_token', pt);
+            localStorage.setItem('vt_gdrive_provider_exp', String(Date.now() + 55 * 60 * 1000));
+          }
+        } catch (_) {}
+      })();
       const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
       const TODAY_STR = new Date().toISOString().slice(0, 10);
@@ -1928,7 +1964,8 @@
         renderAll();
         await syncFromCloud();
         vtRefreshDriveStatusUi();
-        vtDriveRestoreBackup({ onlyIfMissing: true, silent: true });
+        const _restored = await vtDriveRestoreBackup({ onlyIfMissing: true, silent: true });
+        if (!_restored) setTimeout(() => { if (typeof vtMaybePromptDriveBackupAfterLogin === 'function') vtMaybePromptDriveBackupAfterLogin(); }, 600);
       }
 
       function showAuthScreen() {
@@ -1991,21 +2028,42 @@
             const parsed = new URL(url.replace('#', '?'));
             const access_token = parsed.searchParams.get('access_token');
             const refresh_token = parsed.searchParams.get('refresh_token');
+            const provider_token = parsed.searchParams.get('provider_token');
             const code = parsed.searchParams.get('code');
+            if (provider_token) {
+              try {
+                localStorage.setItem('vt_gdrive_provider_token', provider_token);
+                localStorage.setItem('vt_gdrive_provider_exp', String(Date.now() + 55 * 60 * 1000));
+              } catch (_) {}
+            }
             const errDesc = parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
             if (errDesc) throw new Error(decodeURIComponent(errDesc.replace(/\+/g, ' ')));
             if (access_token && refresh_token) {
               const { data, error } = await sb.auth.setSession({ access_token, refresh_token });
               if (error) throw error;
+              if (data && data.session && data.session.provider_token) {
+                try {
+                  localStorage.setItem('vt_gdrive_provider_token', data.session.provider_token);
+                  localStorage.setItem('vt_gdrive_provider_exp', String(Date.now() + 55 * 60 * 1000));
+                } catch (_) {}
+              }
               if (data && data.user) {
                 await onSignedIn(data.user);
+                if (typeof vtRefreshDriveStatusUi === 'function') vtRefreshDriveStatusUi();
                 showToast('Signed in with Google!', 'success');
               }
             } else if (code) {
               const { data, error } = await sb.auth.exchangeCodeForSession(code);
               if (error) throw error;
+              if (data && data.session && data.session.provider_token) {
+                try {
+                  localStorage.setItem('vt_gdrive_provider_token', data.session.provider_token);
+                  localStorage.setItem('vt_gdrive_provider_exp', String(Date.now() + 55 * 60 * 1000));
+                } catch (_) {}
+              }
               if (data && data.user) {
                 await onSignedIn(data.user);
+                if (typeof vtRefreshDriveStatusUi === 'function') vtRefreshDriveStatusUi();
                 showToast('Signed in with Google!', 'success');
               }
             }
@@ -5486,6 +5544,7 @@
         try {
           localStorage.removeItem(VT_DRIVE_TOKEN_KEY);
           localStorage.removeItem(VT_DRIVE_TOKEN_EXP_KEY);
+          localStorage.removeItem('vt_gdrive_prompt_done');
         } catch (_) {}
       }
 
@@ -5691,14 +5750,14 @@
           if (isNative && capBrowser) {
             const { data, error } = await sb.auth.signInWithOAuth({
               provider: 'google',
-              options: { redirectTo: OAUTH_DEEP_LINK, skipBrowserRedirect: true, scopes: VT_DRIVE_SCOPE }
+              options: { redirectTo: OAUTH_DEEP_LINK, skipBrowserRedirect: true, scopes: VT_DRIVE_SCOPE, queryParams: { access_type: 'offline', prompt: 'consent' } }
             });
             if (error) throw error;
             if (data && data.url) await capBrowser.open({ url: data.url, windowName: '_self' });
           } else {
             const { error } = await sb.auth.signInWithOAuth({
               provider: 'google',
-              options: { redirectTo: PUBLIC_LINK_BASE, scopes: VT_DRIVE_SCOPE }
+              options: { redirectTo: PUBLIC_LINK_BASE, scopes: VT_DRIVE_SCOPE, queryParams: { access_type: 'offline', prompt: 'consent' } }
             });
             if (error) throw error;
           }
@@ -5725,6 +5784,41 @@
           }
         });
       }
+
+
+      let vtDrivePromptShownThisSession = false;
+      function vtMaybePromptDriveBackupAfterLogin() {
+        if (vtDrivePromptShownThisSession || !state.user) return;
+        const tok = vtGetDriveToken();
+        if (!tok) return;
+        // If user already has Drive auto-backup enabled and synced before, skip the modal and quietly sync
+        try {
+          if (localStorage.getItem('vt_gdrive_prompt_done') === '1') return;
+        } catch (_) {}
+        const modal = document.getElementById('vtDrivePromptModal');
+        if (!modal) return;
+        vtDrivePromptShownThisSession = true;
+        modal.classList.remove('hidden');
+        if (typeof refreshIcons === 'function') refreshIcons();
+      }
+
+      document.getElementById('vtDrivePromptLaterBtn')?.addEventListener('click', () => {
+        document.getElementById('vtDrivePromptModal')?.classList.add('hidden');
+        try { localStorage.setItem('vt_gdrive_prompt_done', '1'); } catch (_) {}
+      });
+      document.getElementById('vtDrivePromptBackupBtn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('vtDrivePromptBackupBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Backing up…'; }
+        const ok = await vtDriveUploadBackup({ silent: false });
+        try { localStorage.setItem('vt_gdrive_prompt_done', '1'); } catch (_) {}
+        document.getElementById('vtDrivePromptModal')?.classList.add('hidden');
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>Back Up Now</span>';
+          if (typeof refreshIcons === 'function') refreshIcons();
+        }
+        if (ok) vtRefreshDriveStatusUi();
+      });
 
       (async function boot() {
         try {
