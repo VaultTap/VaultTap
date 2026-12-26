@@ -4369,7 +4369,7 @@
         }
         if (!url) return null;
         const res = await fetch(url);
-        if (!res.ok) return null;
+        if (!res.ok) { try { console.warn('gdrive-token error:', res.status, await res.text()); } catch (_) {} return null; }
         return await res.blob();
       }
 
@@ -5652,15 +5652,32 @@
         if (connBtn) connBtn.classList.toggle('hidden', !needsReconnect);
       }
 
+      let vtDriveUiMinting = false;
       function vtRefreshDriveStatusUi() {
         const tok = vtGetDriveToken();
         let lastSync = '';
         try { lastSync = localStorage.getItem(VT_DRIVE_LAST_SYNC_KEY) || ''; } catch (_) {}
-        if (!tok) {
-          vtSetDriveUi(lastSync ? `Last Drive backup: ${lastSync} • Reconnect to auto-sync` : 'Reconnect Google to enable Drive auto-backup', true);
+        if (tok) {
+          vtSetDriveUi(lastSync ? `✓ Auto-backup active • Last sync: ${lastSync}` : '✓ Auto-backup connected to Google Drive', false);
           return;
         }
-        vtSetDriveUi(lastSync ? `✓ Auto-backup active • Last sync: ${lastSync}` : '✓ Auto-backup connected to Google Drive', false);
+        if (state.user && !vtDriveUiMinting) {
+          vtDriveUiMinting = true;
+          vtSetDriveUi(lastSync ? `Last sync: ${lastSync} • Refreshing…` : 'Refreshing Google Drive…', false);
+          vtFlushPendingRefreshToken().then(() => vtEnsureDriveToken()).then((fresh) => {
+            vtDriveUiMinting = false;
+            if (fresh) {
+              vtSetDriveUi(lastSync ? `✓ Auto-backup active • Last sync: ${lastSync}` : '✓ Auto-backup connected to Google Drive', false);
+            } else {
+              vtSetDriveUi(lastSync ? `Last Drive backup: ${lastSync} • Reconnect to auto-sync` : 'Reconnect Google to enable Drive auto-backup', true);
+            }
+          }).catch(() => {
+            vtDriveUiMinting = false;
+            vtSetDriveUi(lastSync ? `Last Drive backup: ${lastSync} • Reconnect to auto-sync` : 'Reconnect Google to enable Drive auto-backup', true);
+          });
+          return;
+        }
+        vtSetDriveUi(lastSync ? `Last Drive backup: ${lastSync} • Reconnect to auto-sync` : 'Reconnect Google to enable Drive auto-backup', true);
       }
 
       async function vtBuildBackupPayloadJson() {
@@ -5765,7 +5782,7 @@
       }
 
       function vtScheduleDriveAutoBackup() {
-        if (!vtGetDriveToken() || !state.user) return;
+        if (!state.user) return;
         clearTimeout(vtDriveBackupTimer);
         vtDriveBackupTimer = setTimeout(() => {
           vtDriveUploadBackup({ silent: true });
