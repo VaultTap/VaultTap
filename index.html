@@ -262,11 +262,12 @@
     html[data-theme="light"] #mobileDock {
       background: rgba(255, 255, 255, 0.94) !important;
     }
+    .cat-pill { flex-shrink: 0; white-space: nowrap; }
     .main-safe-bottom {
-      padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px)) !important;
     }
     @media (min-width: 768px) {
-      .main-safe-bottom { padding-bottom: 40px; }
+      .main-safe-bottom { padding-bottom: 48px !important; }
     }
     html[data-theme="dark"] .bg-slate-900:not(.keep-slate) {
       background-color: #10b981 !important;
@@ -880,21 +881,44 @@
       <div class="sheet-handle sm:hidden shrink-0"></div>
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <div>
-          <h2 class="font-bold text-slate-900 text-base">Upload Document to Cloud Vault</h2>
-          <p class="text-xs text-slate-500">Stored privately inside your encrypted cloud vault.</p>
+          <h2 class="font-bold text-slate-900 text-base">Add Document to Vault</h2>
+          <p class="text-xs text-slate-500">Saved privately on your device. Edit &amp; crop before saving.</p>
         </div>
         <button data-close="addModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
       <form id="addDocForm" class="p-5 overflow-y-auto space-y-3.5">
-        <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3 text-center space-y-2">
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-3 text-center space-y-2.5">
           <input id="newDocFileInput" type="file" accept="image/*,application/pdf" class="hidden" />
-          <button type="button" id="triggerFileUploadBtn" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
-            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-            <span>Choose JPG / PNG / PDF</span>
-          </button>
-          <p id="uploadFileStatus" class="text-[11px] text-slate-500">Optional — upload a real file or save card metadata only.</p>
+          <div id="uploadEmptyState" class="space-y-2">
+            <button type="button" id="triggerFileUploadBtn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Choose JPG / PNG / PDF</span>
+            </button>
+            <p id="uploadFileStatus" class="text-[11px] text-slate-500">Optional — upload a real file or save card metadata only.</p>
+          </div>
+          <div id="uploadPreviewWrap" class="hidden text-left space-y-2.5">
+            <div class="relative rounded-xl overflow-hidden bg-slate-900/90 border border-slate-200/80 flex items-center justify-center max-h-56">
+              <img id="uploadPreviewImg" alt="Selected preview" class="hidden w-full max-h-56 object-contain" />
+              <div id="uploadPreviewPdfBadge" class="hidden py-8 px-4 text-center text-white space-y-1.5">
+                <i data-lucide="file-text" class="w-10 h-10 mx-auto text-emerald-400"></i>
+                <p class="text-xs font-bold">PDF Ready</p>
+              </div>
+              <span id="uploadPreviewMetaPill" class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-slate-950/80 text-white text-[10px] font-mono backdrop-blur-sm"></span>
+            </div>
+            <p id="uploadPreviewName" class="text-[11px] font-semibold text-slate-700 truncate px-0.5"></p>
+            <div class="flex gap-2">
+              <button type="button" id="openImageEditorBtn" class="hidden flex-1 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold items-center justify-center gap-1.5 transition">
+                <i data-lucide="crop" class="w-3.5 h-3.5"></i>
+                <span>Crop &amp; Edit</span>
+              </button>
+              <button type="button" id="changeFileBtn" class="flex-1 h-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Change File</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -932,9 +956,78 @@
         </div>
         <div class="pt-2 flex gap-2">
           <button type="button" data-close="addModal" class="flex-1 h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
-          <button type="submit" id="saveDocSubmitBtn" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">Save to Cloud</button>
+          <button type="submit" id="saveDocSubmitBtn" class="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition">Save to Vault</button>
         </div>
       </form>
+    </div>
+  </div>
+
+
+  <!-- Image Crop & Edit Modal (Upload Studio) -->
+  <div id="imageEditorModal" class="hidden fixed inset-0 z-[70] flex flex-col bg-[#070b12] text-slate-100 select-none" style="padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);">
+    <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between bg-[#0b111d]">
+      <button type="button" id="ieCancelBtn" class="px-3 h-8 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 transition">Cancel</button>
+      <div class="text-center">
+        <h3 class="text-sm font-bold text-white leading-tight">Crop &amp; Edit</h3>
+        <p id="ieDimLabel" class="text-[10px] text-slate-400 font-mono">Drag corners to crop</p>
+      </div>
+      <button type="button" id="ieApplyBtn" class="px-3.5 h-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">Apply</button>
+    </div>
+
+    <div class="flex-1 relative flex items-center justify-center overflow-hidden p-3 bg-[#05080d]" id="ieStage">
+      <div id="ieCanvasWrap" class="relative inline-block touch-none" style="max-width: 100%; max-height: 100%;">
+        <canvas id="ieCanvas" class="block max-w-full max-h-[54vh] rounded-lg"></canvas>
+        <!-- Interactive Crop Overlay -->
+        <div id="ieCropOverlay" class="absolute inset-0 pointer-events-none">
+          <div id="ieCropBox" class="absolute border-2 border-emerald-400 pointer-events-auto cursor-move" style="box-shadow: 0 0 0 9999px rgba(5, 8, 13, 0.62);">
+            <!-- Rule of thirds guides -->
+            <div class="absolute inset-0 pointer-events-none">
+              <div class="absolute left-1/3 top-0 bottom-0 w-px bg-white/30"></div>
+              <div class="absolute left-2/3 top-0 bottom-0 w-px bg-white/30"></div>
+              <div class="absolute top-1/3 left-0 right-0 h-px bg-white/30"></div>
+              <div class="absolute top-2/3 left-0 right-0 h-px bg-white/30"></div>
+            </div>
+            <!-- Thumb-friendly corner handles -->
+            <div data-handle="nw" class="ie-handle absolute -top-3.5 -left-3.5 w-7 h-7 flex items-center justify-center cursor-nwse-resize"><span class="w-4 h-4 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-sm block"></span></div>
+            <div data-handle="ne" class="ie-handle absolute -top-3.5 -right-3.5 w-7 h-7 flex items-center justify-center cursor-nesw-resize"><span class="w-4 h-4 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-sm block"></span></div>
+            <div data-handle="sw" class="ie-handle absolute -bottom-3.5 -left-3.5 w-7 h-7 flex items-center justify-center cursor-nesw-resize"><span class="w-4 h-4 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-sm block"></span></div>
+            <div data-handle="se" class="ie-handle absolute -bottom-3.5 -right-3.5 w-7 h-7 flex items-center justify-center cursor-nwse-resize"><span class="w-4 h-4 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-sm block"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-[#0b111d] border-t border-white/10 px-4 py-3 space-y-3">
+      <!-- Aspect Ratio & Rotate Row -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <button type="button" data-ie-ratio="free" class="ie-ratio-btn px-2.5 h-7 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 shrink-0">Free</button>
+        <button type="button" data-ie-ratio="1.586" class="ie-ratio-btn px-2.5 h-7 rounded-lg text-[11px] font-semibold bg-white/10 text-slate-200 shrink-0">ID Card</button>
+        <button type="button" data-ie-ratio="0.707" class="ie-ratio-btn px-2.5 h-7 rounded-lg text-[11px] font-semibold bg-white/10 text-slate-200 shrink-0">A4</button>
+        <button type="button" data-ie-ratio="1" class="ie-ratio-btn px-2.5 h-7 rounded-lg text-[11px] font-semibold bg-white/10 text-slate-200 shrink-0">1:1</button>
+        <div class="flex-1"></div>
+        <button type="button" id="ieRotateLeftBtn" class="px-2.5 h-7 rounded-lg bg-white/10 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0" title="Rotate Left">↺ 90°</button>
+        <button type="button" id="ieRotateRightBtn" class="px-2.5 h-7 rounded-lg bg-white/10 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0" title="Rotate Right">↻ 90°</button>
+      </div>
+
+      <!-- Filter Presets Row -->
+      <div class="flex items-center gap-1.5">
+        <button type="button" data-ie-filter="original" class="ie-filter-btn flex-1 h-7 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">Original</button>
+        <button type="button" data-ie-filter="doc" class="ie-filter-btn flex-1 h-7 rounded-lg text-[11px] font-semibold bg-white/5 text-slate-300 border border-white/10">Auto Doc</button>
+        <button type="button" data-ie-filter="bw" class="ie-filter-btn flex-1 h-7 rounded-lg text-[11px] font-semibold bg-white/5 text-slate-300 border border-white/10">B&amp;W Scan</button>
+        <button type="button" id="ieResetBtn" class="px-2.5 h-7 rounded-lg text-[11px] font-semibold bg-white/5 text-slate-400 border border-white/10">Reset</button>
+      </div>
+
+      <!-- Brightness & Contrast Sliders -->
+      <div class="grid grid-cols-2 gap-3 text-[10px] text-slate-300">
+        <label class="space-y-1">
+          <div class="flex justify-between"><span>Brightness</span><span id="ieBrightVal" class="font-mono text-emerald-400">100%</span></div>
+          <input id="ieBrightRange" type="range" min="60" max="160" value="100" class="w-full accent-emerald-400" />
+        </label>
+        <label class="space-y-1">
+          <div class="flex justify-between"><span>Contrast</span><span id="ieContrastVal" class="font-mono text-emerald-400">100%</span></div>
+          <input id="ieContrastRange" type="range" min="60" max="180" value="100" class="w-full accent-emerald-400" />
+        </label>
+      </div>
     </div>
   </div>
 
@@ -2325,7 +2418,7 @@
           const count = cat === 'All' ? state.docs.length : state.docs.filter(d => d.category === cat).length;
           const active = state.category === cat;
           const catEmoji = { All: '✨', Identity: '🪪', Travel: '✈️', Vehicle: '🚗', Career: '💼' }[cat] || '📄';
-          return `<button data-cat="${cat}" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 border ${
+          return `<button data-cat="${cat}" class="cat-pill shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 border ${
             active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
           }"><span>${catEmoji} ${cat}</span><span class="text-[10px] px-1.5 py-0.2 rounded-md ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}">${count}</span></button>`;
         }).join('');
@@ -2462,22 +2555,352 @@
 
       document.getElementById('searchInput').addEventListener('input', (e) => { state.search = e.target.value; renderDocsTab(); });
 
-      // Add Document (Uploads real file to Supabase Storage vault-docs!)
+      // Upload Preview & Image Crop/Edit Studio
+      let vtPendingPreviewUrl = null;
+      const ieState = {
+        img: null,
+        originalFile: null,
+        rotation: 0,
+        brightness: 100,
+        contrast: 100,
+        filter: 'original',
+        ratio: null, // null = free
+        crop: { x: 0.04, y: 0.04, w: 0.92, h: 0.92 } // normalized 0..1 on canvas
+      };
+
+      function clearPendingPreview() {
+        if (vtPendingPreviewUrl) {
+          try { URL.revokeObjectURL(vtPendingPreviewUrl); } catch (_) {}
+          vtPendingPreviewUrl = null;
+        }
+        document.getElementById('uploadEmptyState').classList.remove('hidden');
+        document.getElementById('uploadPreviewWrap').classList.add('hidden');
+        const imgEl = document.getElementById('uploadPreviewImg');
+        imgEl.classList.add('hidden');
+        imgEl.removeAttribute('src');
+        document.getElementById('uploadPreviewPdfBadge').classList.add('hidden');
+        const editBtn = document.getElementById('openImageEditorBtn');
+        editBtn.classList.add('hidden');
+        editBtn.classList.remove('inline-flex');
+      }
+
+      function renderPendingPreview(file) {
+        if (!file) return clearPendingPreview();
+        if (vtPendingPreviewUrl) {
+          try { URL.revokeObjectURL(vtPendingPreviewUrl); } catch (_) {}
+          vtPendingPreviewUrl = null;
+        }
+        const isImg = (file.type && file.type.startsWith('image/')) || /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name || '');
+        const sizeLabel = file.size < 1048576
+          ? Math.max(1, Math.round(file.size / 1024)) + ' KB'
+          : (file.size / 1048576).toFixed(1) + ' MB';
+
+        document.getElementById('uploadEmptyState').classList.add('hidden');
+        document.getElementById('uploadPreviewWrap').classList.remove('hidden');
+        document.getElementById('uploadPreviewName').textContent = file.name || 'Document';
+        const metaPill = document.getElementById('uploadPreviewMetaPill');
+        metaPill.textContent = sizeLabel;
+
+        const imgEl = document.getElementById('uploadPreviewImg');
+        const pdfBadge = document.getElementById('uploadPreviewPdfBadge');
+        const editBtn = document.getElementById('openImageEditorBtn');
+
+        if (isImg) {
+          vtPendingPreviewUrl = URL.createObjectURL(file);
+          imgEl.onload = () => {
+            metaPill.textContent = `${imgEl.naturalWidth}×${imgEl.naturalHeight} • ${sizeLabel}`;
+          };
+          imgEl.src = vtPendingPreviewUrl;
+          imgEl.classList.remove('hidden');
+          pdfBadge.classList.add('hidden');
+          editBtn.classList.remove('hidden');
+          editBtn.classList.add('inline-flex');
+        } else {
+          imgEl.classList.add('hidden');
+          pdfBadge.classList.remove('hidden');
+          editBtn.classList.add('hidden');
+          editBtn.classList.remove('inline-flex');
+        }
+        refreshIcons();
+      }
+
+      function ieGetFilterCss() {
+        let b = ieState.brightness;
+        let c = ieState.contrast;
+        let gray = '';
+        if (ieState.filter === 'doc') { b = Math.round(b * 1.12); c = Math.round(c * 1.24); }
+        else if (ieState.filter === 'bw') { b = Math.round(b * 1.08); c = Math.round(c * 1.48); gray = ' grayscale(100%)'; }
+        return `brightness(${b}%) contrast(${c}%)${gray}`;
+      }
+
+      function ieDrawCanvas() {
+        if (!ieState.img) return;
+        const canvas = document.getElementById('ieCanvas');
+        const ctx = canvas.getContext('2d');
+        const rot = ((ieState.rotation % 360) + 360) % 360;
+        const swapped = rot === 90 || rot === 270;
+        const rawW = swapped ? ieState.img.naturalHeight : ieState.img.naturalWidth;
+        const rawH = swapped ? ieState.img.naturalWidth : ieState.img.naturalHeight;
+        const maxSide = 1280;
+        const scale = Math.min(1, maxSide / Math.max(rawW, rawH));
+        canvas.width = Math.round(rawW * scale);
+        canvas.height = Math.round(rawH * scale);
+
+        ctx.save();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.filter = ieGetFilterCss();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((rot * Math.PI) / 180);
+        const drawW = swapped ? canvas.height : canvas.width;
+        const drawH = swapped ? canvas.width : canvas.height;
+        ctx.drawImage(ieState.img, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+        ieSyncCropBox();
+      }
+
+      function ieSyncCropBox() {
+        const box = document.getElementById('ieCropBox');
+        const c = ieState.crop;
+        box.style.left = (c.x * 100) + '%';
+        box.style.top = (c.y * 100) + '%';
+        box.style.width = (c.w * 100) + '%';
+        box.style.height = (c.h * 100) + '%';
+        const canvas = document.getElementById('ieCanvas');
+        if (canvas.width && canvas.height) {
+          const pw = Math.round(c.w * canvas.width);
+          const ph = Math.round(c.h * canvas.height);
+          document.getElementById('ieDimLabel').textContent = `${pw} × ${ph} px`;
+        }
+      }
+
+      function ieApplyRatioPreset(ratio) {
+        ieState.ratio = ratio;
+        document.querySelectorAll('.ie-ratio-btn').forEach(b => {
+          const active = (ratio === null && b.dataset.ieRatio === 'free') || (ratio !== null && Math.abs(parseFloat(b.dataset.ieRatio) - ratio) < 0.01);
+          b.className = active
+            ? 'ie-ratio-btn px-2.5 h-7 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 shrink-0'
+            : 'ie-ratio-btn px-2.5 h-7 rounded-lg text-[11px] font-semibold bg-white/10 text-slate-200 shrink-0';
+        });
+        if (!ratio) return;
+        const canvas = document.getElementById('ieCanvas');
+        if (!canvas.width || !canvas.height) return;
+        const canvasAspect = canvas.width / canvas.height;
+        let w = 0.88;
+        let h = (w * canvasAspect) / ratio;
+        if (h > 0.88) {
+          h = 0.88;
+          w = (h * ratio) / canvasAspect;
+        }
+        ieState.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+        ieSyncCropBox();
+      }
+
+      function ieUpdateFilterButtons() {
+        document.querySelectorAll('.ie-filter-btn').forEach(b => {
+          const active = b.dataset.ieFilter === ieState.filter;
+          b.className = active
+            ? 'ie-filter-btn flex-1 h-7 rounded-lg text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+            : 'ie-filter-btn flex-1 h-7 rounded-lg text-[11px] font-semibold bg-white/5 text-slate-300 border border-white/10';
+        });
+      }
+
+      function openImageEditorForFile(file) {
+        if (!file) return;
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objUrl);
+          ieState.img = img;
+          ieState.originalFile = file;
+          ieState.rotation = 0;
+          ieState.brightness = 100;
+          ieState.contrast = 100;
+          ieState.filter = 'original';
+          ieState.ratio = null;
+          ieState.crop = { x: 0.03, y: 0.03, w: 0.94, h: 0.94 };
+          document.getElementById('ieBrightRange').value = 100;
+          document.getElementById('ieContrastRange').value = 100;
+          document.getElementById('ieBrightVal').textContent = '100%';
+          document.getElementById('ieContrastVal').textContent = '100%';
+          ieUpdateFilterButtons();
+          openModal('imageEditorModal');
+          requestAnimationFrame(() => {
+            ieDrawCanvas();
+            ieApplyRatioPreset(null);
+          });
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          showToast('Could not open image for editing', 'warning');
+        };
+        img.src = objUrl;
+      }
+
+      // Pointer drag for crop box move + 4 corner handles
+      (function initCropDrag() {
+        const box = document.getElementById('ieCropBox');
+        const wrap = document.getElementById('ieCanvasWrap');
+        let mode = null; // 'move' | 'nw' | 'ne' | 'sw' | 'se'
+        let startX = 0, startY = 0;
+        let startCrop = null;
+
+        box.addEventListener('pointerdown', (e) => {
+          const handleEl = e.target.closest('[data-handle]');
+          mode = handleEl ? handleEl.dataset.handle : 'move';
+          startX = e.clientX;
+          startY = e.clientY;
+          startCrop = { ...ieState.crop };
+          try { box.setPointerCapture(e.pointerId); } catch (_) {}
+          e.preventDefault();
+          e.stopPropagation();
+        });
+
+        box.addEventListener('pointermove', (e) => {
+          if (!mode || !startCrop) return;
+          const rect = wrap.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const dx = (e.clientX - startX) / rect.width;
+          const dy = (e.clientY - startY) / rect.height;
+          const minSize = 0.14;
+          let { x, y, w, h } = startCrop;
+
+          if (mode === 'move') {
+            x = Math.max(0, Math.min(1 - w, x + dx));
+            y = Math.max(0, Math.min(1 - h, y + dy));
+          } else {
+            let right = x + w, bottom = y + h;
+            if (mode.includes('w')) x = Math.max(0, Math.min(right - minSize, x + dx));
+            if (mode.includes('e')) right = Math.min(1, Math.max(x + minSize, right + dx));
+            if (mode.includes('n')) y = Math.max(0, Math.min(bottom - minSize, y + dy));
+            if (mode.includes('s')) bottom = Math.min(1, Math.max(y + minSize, bottom + dy));
+            w = right - x;
+            h = bottom - y;
+            if (ieState.ratio) {
+              const canvas = document.getElementById('ieCanvas');
+              const cAspect = (canvas.width && canvas.height) ? canvas.width / canvas.height : 1;
+              const targetH = (w * cAspect) / ieState.ratio;
+              if (y + targetH <= 1 && targetH >= minSize) {
+                h = targetH;
+              } else {
+                const maxH = 1 - y;
+                h = Math.max(minSize, maxH);
+                w = Math.min(1 - x, (h * ieState.ratio) / cAspect);
+              }
+            }
+          }
+          ieState.crop = { x, y, w, h };
+          ieSyncCropBox();
+        });
+
+        const endDrag = () => { mode = null; startCrop = null; };
+        box.addEventListener('pointerup', endDrag);
+        box.addEventListener('pointercancel', endDrag);
+      })();
+
+      document.querySelectorAll('.ie-ratio-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const v = btn.dataset.ieRatio;
+          ieApplyRatioPreset(v === 'free' ? null : parseFloat(v));
+        });
+      });
+
+      document.querySelectorAll('.ie-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          ieState.filter = btn.dataset.ieFilter;
+          ieUpdateFilterButtons();
+          ieDrawCanvas();
+        });
+      });
+
+      document.getElementById('ieRotateLeftBtn').addEventListener('click', () => {
+        ieState.rotation -= 90;
+        ieState.crop = { x: 0.03, y: 0.03, w: 0.94, h: 0.94 };
+        ieDrawCanvas();
+      });
+      document.getElementById('ieRotateRightBtn').addEventListener('click', () => {
+        ieState.rotation += 90;
+        ieState.crop = { x: 0.03, y: 0.03, w: 0.94, h: 0.94 };
+        ieDrawCanvas();
+      });
+
+      document.getElementById('ieBrightRange').addEventListener('input', (e) => {
+        ieState.brightness = parseInt(e.target.value, 10) || 100;
+        document.getElementById('ieBrightVal').textContent = ieState.brightness + '%';
+        ieDrawCanvas();
+      });
+      document.getElementById('ieContrastRange').addEventListener('input', (e) => {
+        ieState.contrast = parseInt(e.target.value, 10) || 100;
+        document.getElementById('ieContrastVal').textContent = ieState.contrast + '%';
+        ieDrawCanvas();
+      });
+
+      document.getElementById('ieResetBtn').addEventListener('click', () => {
+        ieState.rotation = 0;
+        ieState.brightness = 100;
+        ieState.contrast = 100;
+        ieState.filter = 'original';
+        ieState.ratio = null;
+        ieState.crop = { x: 0.03, y: 0.03, w: 0.94, h: 0.94 };
+        document.getElementById('ieBrightRange').value = 100;
+        document.getElementById('ieContrastRange').value = 100;
+        document.getElementById('ieBrightVal').textContent = '100%';
+        document.getElementById('ieContrastVal').textContent = '100%';
+        ieUpdateFilterButtons();
+        ieDrawCanvas();
+        ieApplyRatioPreset(null);
+      });
+
+      document.getElementById('ieCancelBtn').addEventListener('click', () => closeModal('imageEditorModal'));
+
+      document.getElementById('ieApplyBtn').addEventListener('click', () => {
+        const srcCanvas = document.getElementById('ieCanvas');
+        if (!srcCanvas.width || !srcCanvas.height) return closeModal('imageEditorModal');
+        const c = ieState.crop;
+        const sx = Math.round(c.x * srcCanvas.width);
+        const sy = Math.round(c.y * srcCanvas.height);
+        const sw = Math.max(10, Math.round(c.w * srcCanvas.width));
+        const sh = Math.max(10, Math.round(c.h * srcCanvas.height));
+
+        const out = document.createElement('canvas');
+        out.width = sw;
+        out.height = sh;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, sw, sh);
+        octx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        out.toBlob((blob) => {
+          if (!blob) return showToast('Could not apply edits', 'warning');
+          const baseName = (ieState.originalFile && ieState.originalFile.name ? ieState.originalFile.name : 'document').replace(/\.[^.]+$/, '');
+          const editedFile = new File([blob], baseName + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+          state.pendingFile = editedFile;
+          renderPendingPreview(editedFile);
+          closeModal('imageEditorModal');
+          showToast('Image cropped & updated!', 'success');
+        }, 'image/jpeg', 0.9);
+      });
+
+      // Add Document (with Preview + optional Crop & Edit before saving on device!)
       document.getElementById('openAddModalBtn').addEventListener('click', () => {
         state.pendingFile = null;
         document.getElementById('newDocFileInput').value = '';
         document.getElementById('uploadFileStatus').textContent = 'Optional — upload a real JPG, PNG, or PDF.';
+        clearPendingPreview();
         openModal('addModal');
         refreshIcons();
       });
 
       document.getElementById('triggerFileUploadBtn').addEventListener('click', () => document.getElementById('newDocFileInput').click());
+      document.getElementById('changeFileBtn').addEventListener('click', () => document.getElementById('newDocFileInput').click());
+      document.getElementById('openImageEditorBtn').addEventListener('click', () => {
+        if (state.pendingFile) openImageEditorForFile(state.pendingFile);
+      });
+
       document.getElementById('newDocFileInput').addEventListener('change', (e) => {
         const f = e.target.files && e.target.files[0];
         if (!f) return;
         state.pendingFile = f;
-        const sizeMb = Math.max(0.1, f.size / 1048576).toFixed(1) + ' MB';
-        document.getElementById('uploadFileStatus').innerHTML = `<span class="text-emerald-700 font-semibold">Selected:</span> ${escapeHtml(f.name)} (${sizeMb})`;
+        renderPendingPreview(f);
         if (!document.getElementById('newDocTitle').value.trim()) {
           document.getElementById('newDocTitle').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
         }
@@ -2517,6 +2940,7 @@
           if (dbErr) throw dbErr;
           e.target.reset();
           state.pendingFile = null;
+          clearPendingPreview();
           closeModal('addModal');
           await syncFromCloud();
           showToast('Saved on your device!', 'success');
@@ -3654,7 +4078,7 @@
           vtModalStack.pop();
         }
         // Fallback: check any visible modal not tracked in stack
-        const fallbackModal = ['linkViewerModal', 'sendModal', 'createPackModal', 'detailModal', 'addModal', 'accountModal']
+        const fallbackModal = ['imageEditorModal', 'linkViewerModal', 'sendModal', 'createPackModal', 'detailModal', 'addModal', 'accountModal']
           .find(id => {
             const el = document.getElementById(id);
             return el && !el.classList.contains('hidden');
