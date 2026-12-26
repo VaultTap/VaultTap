@@ -306,4 +306,3 @@ jobs:
           name: VaultTap Latest Android APK
           files: VaultTap.apk
           make_latest: true
-a
