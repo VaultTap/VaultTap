@@ -3375,7 +3375,7 @@
             if (canvas.width !== targetW || canvas.height !== targetH) { canvas.width = targetW; canvas.height = targetH; }
             ctx.clearRect(0, 0, targetW, targetH);
             ctx.drawImage(img, 0, 0, targetW, targetH);
-            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); });
+            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
             if (wmOn) drawWatermarkOnCtx(ctx, targetW, targetH, fullStamp, wmOpacity);
           } else {
             canvas.width = 640; canvas.height = 420;
@@ -3390,7 +3390,7 @@
               canvas.width = cached.width; canvas.height = cached.height;
             }
             ctx.drawImage(cached, 0, 0);
-            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); });
+            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
             if (wmOn) drawWatermarkOnCtx(ctx, canvas.width, canvas.height, fullStamp, wmOpacity);
           } else {
             canvas.width = 760; canvas.height = 420;
@@ -3418,7 +3418,7 @@
             ctx.fillText(maskOn ? maskString(doc.doc_number || '') : (doc.doc_number || ''), x + 22, y + h - 26);
             ctx.restore();
           });
-          state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); });
+          state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
           if (wmOn) drawWatermarkOnCtx(ctx, 760, 480, fullStamp, wmOpacity);
         }
 
@@ -3429,7 +3429,38 @@
 
       // Interactive drag-to-redact
       const wmCanvas = document.getElementById('watermarkCanvas');
+      if (wmCanvas) wmCanvas.style.touchAction = 'none';
       let dragStart = null;
+      let dragCurrent = null;
+      let redactRafPending = false;
+
+      function drawLiveRedactPreview(ctx) {
+        if (!dragStart || !dragCurrent) return;
+        const x = Math.min(dragStart.x, dragCurrent.x);
+        const y = Math.min(dragStart.y, dragCurrent.y);
+        const w = Math.abs(dragCurrent.x - dragStart.x);
+        const h = Math.abs(dragCurrent.y - dragStart.y);
+        if (w < 2 && h < 2) return;
+        ctx.save();
+        // Translucent fill so digits underneath stay faintly visible while aiming
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+        ctx.fillRect(x, y, w, h);
+        // Crisp dashed emerald outline so the mask edges are unmistakable on dark or light docs
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = Math.max(2, wmCanvas.width / 260);
+        ctx.setLineDash([Math.max(6, wmCanvas.width / 90), Math.max(4, wmCanvas.width / 130)]);
+        ctx.strokeRect(x, y, w, h);
+        // Tiny corner ticks for thumb precision
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#10b981';
+        const r = Math.max(3, wmCanvas.width / 150);
+        [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(([cx, cy]) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
       function updateRedactControls() {
         const count = state.redactBoxes.length;
         document.getElementById('redactCount').textContent = count;
@@ -3441,18 +3472,59 @@
         const t = evt.touches ? evt.touches[0] : evt;
         return { x: (t.clientX - rect.left) * (wmCanvas.width / rect.width), y: (t.clientY - rect.top) * (wmCanvas.height / rect.height) };
       }
-      wmCanvas.addEventListener('mousedown', e => { dragStart = getCanvasPoint(e); e.preventDefault(); });
-      wmCanvas.addEventListener('touchstart', e => { dragStart = getCanvasPoint(e); e.preventDefault(); }, { passive: false });
+      function clampCanvasPoint(evt) {
+        const rect = wmCanvas.getBoundingClientRect();
+        const t = (evt.touches && evt.touches[0]) || (evt.changedTouches && evt.changedTouches[0]) || evt;
+        const cx = Math.max(rect.left, Math.min(rect.right, t.clientX));
+        const cy = Math.max(rect.top, Math.min(rect.bottom, t.clientY));
+        return {
+          x: (cx - rect.left) * (wmCanvas.width / rect.width),
+          y: (cy - rect.top) * (wmCanvas.height / rect.height)
+        };
+      }
+      function scheduleRedactRedraw() {
+        if (redactRafPending) return;
+        redactRafPending = true;
+        requestAnimationFrame(() => {
+          redactRafPending = false;
+          drawWatermarkPreview();
+        });
+      }
+      wmCanvas.addEventListener('mousedown', e => {
+        dragStart = clampCanvasPoint(e);
+        dragCurrent = { ...dragStart };
+        e.preventDefault();
+      });
+      wmCanvas.addEventListener('touchstart', e => {
+        dragStart = clampCanvasPoint(e);
+        dragCurrent = { ...dragStart };
+        e.preventDefault();
+      }, { passive: false });
+      window.addEventListener('mousemove', e => {
+        if (!dragStart) return;
+        dragCurrent = clampCanvasPoint(e);
+        scheduleRedactRedraw();
+      });
+      wmCanvas.addEventListener('touchmove', e => {
+        if (!dragStart) return;
+        e.preventDefault();
+        dragCurrent = clampCanvasPoint(e);
+        scheduleRedactRedraw();
+      }, { passive: false });
       window.addEventListener('mouseup', e => finishRedact(e));
       wmCanvas.addEventListener('touchend', e => finishRedact(e));
+      wmCanvas.addEventListener('touchcancel', () => {
+        dragStart = null;
+        dragCurrent = null;
+        drawWatermarkPreview();
+      });
       function finishRedact(e) {
         if (!dragStart) return;
-        const rect = wmCanvas.getBoundingClientRect();
-        const t = e.changedTouches ? e.changedTouches[0] : e;
-        const pt = { x: (t.clientX - rect.left) * (wmCanvas.width / rect.width), y: (t.clientY - rect.top) * (wmCanvas.height / rect.height) };
+        const pt = dragCurrent || clampCanvasPoint(e);
         const x = Math.min(dragStart.x, pt.x), y = Math.min(dragStart.y, pt.y);
         const w = Math.abs(pt.x - dragStart.x), h = Math.abs(pt.y - dragStart.y);
         dragStart = null;
+        dragCurrent = null;
         if (w > 8 && h > 8) { state.redactBoxes.push({ x, y, w, h }); updateRedactControls(); }
         drawWatermarkPreview();
       }
@@ -3891,15 +3963,78 @@
       // In-App Document & File Viewer
       let dvHistoryPushed = false;
 
-      function applyViewerZoom() {
-        const img = document.getElementById('dvZoomTarget');
+      function applyViewerZoom(skipTransition = false) {
+        const pct = Math.round(state.viewerZoom * 100);
         const label = document.getElementById('dvZoomResetBtn');
-        if (label) label.textContent = Math.round(state.viewerZoom * 100) + '%';
+        if (label) label.textContent = pct + '%';
+        const img = document.getElementById('dvZoomTarget');
         if (img) {
-          img.style.width = `${Math.round(state.viewerZoom * 100)}%`;
+          img.style.transition = skipTransition ? 'none' : 'width 0.14s ease';
+          img.style.width = `${pct}%`;
           img.style.maxWidth = state.viewerZoom > 1 ? 'none' : '100%';
         }
+        // Also support pinch-zooming rendered PDF pages inside #dvBody
+        const body = document.getElementById('dvBody');
+        if (body) {
+          body.querySelectorAll('canvas').forEach(cv => {
+            cv.style.transition = skipTransition ? 'none' : 'width 0.14s ease';
+            cv.style.width = state.viewerZoom > 1 ? `${pct}%` : '100%';
+            cv.style.maxWidth = state.viewerZoom > 1 ? 'none' : '100%';
+            cv.style.height = 'auto';
+          });
+        }
       }
+
+      // Two-finger pinch-to-zoom + double-tap zoom inside Document Viewer
+      (function initDvPinchZoom() {
+        const dvBody = document.getElementById('dvBody');
+        if (!dvBody) return;
+        let pinchStartDist = 0;
+        let pinchStartZoom = 1;
+        let lastTapTime = 0;
+
+        function getTouchDist(touches) {
+          const dx = touches[0].clientX - touches[1].clientX;
+          const dy = touches[0].clientY - touches[1].clientY;
+          return Math.hypot(dx, dy);
+        }
+
+        dvBody.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 2) {
+            pinchStartDist = getTouchDist(e.touches);
+            pinchStartZoom = state.viewerZoom || 1;
+            e.preventDefault();
+          } else if (e.touches.length === 1) {
+            const now = Date.now();
+            if (now - lastTapTime < 280) {
+              state.viewerZoom = state.viewerZoom > 1.25 ? 1 : 2.2;
+              applyViewerZoom(false);
+              e.preventDefault();
+              lastTapTime = 0;
+            } else {
+              lastTapTime = now;
+            }
+          }
+        }, { passive: false });
+
+        dvBody.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && pinchStartDist > 0) {
+            e.preventDefault();
+            const ratio = getTouchDist(e.touches) / pinchStartDist;
+            const next = Math.max(1, Math.min(4, pinchStartZoom * ratio));
+            state.viewerZoom = Math.round(next * 100) / 100;
+            applyViewerZoom(true);
+          }
+        }, { passive: false });
+
+        const endPinch = (e) => {
+          if (e.touches.length < 2) {
+            pinchStartDist = 0;
+          }
+        };
+        dvBody.addEventListener('touchend', endPinch);
+        dvBody.addEventListener('touchcancel', endPinch);
+      })();
 
       function closeDocViewer() {
         const screen = document.getElementById('docViewerScreen');
@@ -3925,7 +4060,7 @@
       });
 
       document.getElementById('dvZoomInBtn').addEventListener('click', () => {
-        state.viewerZoom = Math.min(3, Math.round((state.viewerZoom + 0.25) * 100) / 100);
+        state.viewerZoom = Math.min(4, Math.round((state.viewerZoom + 0.25) * 100) / 100);
         applyViewerZoom();
       });
       document.getElementById('dvZoomOutBtn').addEventListener('click', () => {
