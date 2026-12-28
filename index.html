@@ -2755,19 +2755,59 @@
         c.querySelectorAll('.cat-pill').forEach(btn => btn.addEventListener('click', () => { state.category = btn.dataset.cat; renderDocsTab(); }));
       }
 
+      const vtPdfThumbInFlight = new Set();
+      async function vtEnsurePdfThumb(doc) {
+        if (!doc || !doc.file_path || !window.pdfjsLib) return;
+        const key = doc.file_path;
+        state.pdfThumbCache = state.pdfThumbCache || {};
+        if (state.pdfThumbCache[key] || vtPdfThumbInFlight.has(key)) return;
+        vtPdfThumbInFlight.add(key);
+        try {
+          const pdf = await vtLoadPdfDocument(doc);
+          const page = await pdf.getPage(1);
+          const baseVp = page.getViewport({ scale: 1 });
+          const targetScale = Math.min(1.5, 520 / Math.max(1, baseVp.width));
+          const vp = page.getViewport({ scale: targetScale });
+          const off = document.createElement('canvas');
+          off.width = Math.round(vp.width);
+          off.height = Math.round(vp.height);
+          const ctx = off.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, off.width, off.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          const dataUrl = off.toDataURL('image/jpeg', 0.72);
+          state.pdfThumbCache[key] = dataUrl;
+          document.querySelectorAll('[data-pdf-thumb-key]').forEach(el => {
+            if (el.dataset.pdfThumbKey === key) {
+              el.style.background = `linear-gradient(180deg, rgba(15,23,42,0.42) 0%, rgba(15,23,42,0.78) 100%), url('${dataUrl}') center top/cover no-repeat`;
+            }
+          });
+        } catch (err) {
+          console.warn('VaultTap PDF thumb error:', err);
+        } finally {
+          vtPdfThumbInFlight.delete(key);
+        }
+      }
+
       function renderMiniCard(doc) {
         const [c1, c2] = PALETTES[doc.category] || ['#0f172a', '#334155'];
         const url = doc.file_path ? state.signedUrls[doc.file_path] : null;
-        const isImg = (doc.file_type && doc.file_type.startsWith('image/')) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(doc.file_path || '');
+        const isPdf = vtIsPdfDoc(doc);
+        const isImg = !isPdf && ((doc.file_type && doc.file_type.startsWith('image/')) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(doc.file_path || ''));
+        state.pdfThumbCache = state.pdfThumbCache || {};
+        const pdfThumb = isPdf && doc.file_path ? state.pdfThumbCache[doc.file_path] : null;
         const bgStyle = isImg && url
           ? `background: linear-gradient(180deg, rgba(15,23,42,0.45) 0%, rgba(15,23,42,0.78) 100%), url('${url}') center/cover no-repeat;`
-          : `background: linear-gradient(135deg, ${c1}, ${c2});`;
+          : (pdfThumb
+            ? `background: linear-gradient(180deg, rgba(15,23,42,0.42) 0%, rgba(15,23,42,0.78) 100%), url('${pdfThumb}') center top/cover no-repeat;`
+            : `background: linear-gradient(135deg, ${c1}, ${c2});`);
         const fileBadge = doc.file_path
-          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/40 text-[9px] font-bold uppercase">${doc.file_type === 'application/pdf' ? 'PDF' : 'IMG'}</span>`
+          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/40 text-[9px] font-bold uppercase">${isPdf ? 'PDF' : 'IMG'}</span>`
           : '';
         const catIcon = CAT_ICONS[doc.category] || 'shield-check';
+        const thumbAttr = (isPdf && doc.file_path) ? ` data-pdf-thumb-key="${escapeHtml(doc.file_path)}"` : '';
         return `
-          <div class="wallet-card-sheen rounded-xl p-3.5 text-white relative overflow-hidden h-32 flex flex-col justify-between" style="${bgStyle}">
+          <div class="wallet-card-sheen rounded-xl p-3.5 text-white relative overflow-hidden h-32 flex flex-col justify-between"${thumbAttr} style="${bgStyle}">
             <i data-lucide="${catIcon}" class="w-16 h-16 text-white/[0.08] absolute -right-2 -bottom-2 pointer-events-none"></i>
             <div class="flex items-start justify-between gap-2 relative z-10">
               <div class="min-w-0">
@@ -2880,6 +2920,9 @@
           const doc = state.docs.find(d => d.id === btn.dataset.sendDoc);
           if (doc) openSendStudio([doc.id], doc.title);
         }));
+        filtered.forEach(doc => {
+          if (vtIsPdfDoc(doc) && doc.file_path) vtEnsurePdfThumb(doc);
+        });
         refreshIcons();
       }
 
