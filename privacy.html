@@ -13,31 +13,35 @@
     <div class="flex items-center justify-between gap-3 pb-4 border-b border-white/10">
       <div>
         <h1 class="text-2xl font-extrabold text-white tracking-tight">VaultTap Privacy Policy</h1>
-        <p class="text-xs text-slate-400 mt-1">Effective date: December 25, 2026</p>
+        <p class="text-xs text-slate-400 mt-1">Effective date: December 28, 2026</p>
       </div>
       <a href="./" class="px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400 transition shrink-0">Back to App</a>
     </div>
 
     <section class="rounded-2xl bg-[#0d1424] border border-white/10 p-5 space-y-3 text-sm leading-relaxed text-slate-300">
       <h2 class="text-base font-bold text-white">1. What Information We Collect</h2>
-      <p>When you sign in to VaultTap (including with Email/Password or Google Sign-In), we collect your basic account profile details such as your name, email address, and optional profile fields you choose to add (phone number, city, and default holder name).</p>
-      <p>When you upload documents, those files and metadata (title, category, document number, issuer, and expiry date) are stored privately under your account.</p>
+      <p>When you sign in to VaultTap (with Email/Password or Google Sign-In), we collect only your basic account profile details—such as your name, email address, and optional profile fields you choose to add (phone number, city, and default holder name)—to authenticate your account.</p>
+      <p><strong class="text-white">Your vault documents and metadata stay off our database.</strong> Uploaded document files (images and PDFs) and all document metadata (titles, categories, ID numbers, holder names, issuers, expiry dates, and packs) are stored locally on your device (browser/IndexedDB storage) and, if you connect Google Sign-In, backed up privately to your own Google Drive App Data folder.</p>
+      <p>Number scanning (OCR), watermarking, redaction, PDF previews, and format conversion run directly on your device—no document is uploaded to external OCR or AI servers.</p>
     </section>
 
     <section class="rounded-2xl bg-[#0d1424] border border-white/10 p-5 space-y-3 text-sm leading-relaxed text-slate-300">
-      <h2 class="text-base font-bold text-white">2. How Your Data Is Used & Protected</h2>
-      <p>Your documents and profile information are used solely to provide VaultTap features such as encrypted cloud backup, Document Packs, Smart Expiry Radar, watermarking/redaction, and user-created Safe Links.</p>
-      <p>All files are stored in a private storage bucket scoped strictly to your authenticated user ID using Row-Level Security (RLS). We do not sell, rent, or share your personal data or documents with third-party advertisers.</p>
+      <h2 class="text-base font-bold text-white">2. How Your Data Is Used &amp; Protected</h2>
+      <p>We use your basic account information solely to sign you in, run optional Google Drive backup/restore, and power user-initiated Safe Links. We do not sell, rent, or share your personal data or documents with advertisers or third-party data brokers.</p>
+      <p>Biometric unlock (fingerprint/face) uses your device&rsquo;s native operating system prompt; VaultTap never receives or stores biometric data.</p>
     </section>
 
     <section class="rounded-2xl bg-[#0d1424] border border-white/10 p-5 space-y-3 text-sm leading-relaxed text-slate-300">
-      <h2 class="text-base font-bold text-white">3. Google Sign-In Data</h2>
-      <p>If you choose Continue with Google, VaultTap only requests your basic profile information (name, email address, and profile image) to authenticate your account. We do not access your Gmail, Drive, Contacts, or any other Google service data.</p>
+      <h2 class="text-base font-bold text-white">3. Google Sign-In &amp; Google Drive Data</h2>
+      <p>If you choose Continue with Google, VaultTap requests your basic profile information (name, email address, and profile image) and the restricted <code class="text-emerald-300 bg-white/5 px-1.5 py-0.5 rounded text-xs">drive.appdata</code> scope.</p>
+      <p>The <code class="text-emerald-300 bg-white/5 px-1.5 py-0.5 rounded text-xs">drive.appdata</code> permission only allows VaultTap to create, read, and update its own hidden backup file inside your personal Google Drive App Data folder. VaultTap cannot view, read, modify, or delete any other files in your Google Drive, and does not access your Gmail, Contacts, or other Google services.</p>
+      <p>An encrypted/server-restricted Google OAuth refresh token is stored securely solely to keep your personal Drive backup working silently across sessions without repeated sign-ins. VaultTap&rsquo;s use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
     </section>
 
     <section class="rounded-2xl bg-[#0d1424] border border-white/10 p-5 space-y-3 text-sm leading-relaxed text-slate-300">
-      <h2 class="text-base font-bold text-white">4. Safe Links & Deletion</h2>
-      <p>Safe Links you create are view-only, time-limited, optionally PIN-protected, and can be revoked or deleted anytime from inside the app. You may delete any uploaded document or pack at any time directly within VaultTap.</p>
+      <h2 class="text-base font-bold text-white">4. Temporary Safe Links &amp; Deletion</h2>
+      <p>Only when you explicitly create a <strong class="text-white">Safe Link</strong> is a temporary copy of the selected file(s) uploaded to a private storage bucket (protected by Row-Level Security and short-lived signed URLs) so the recipient can view it. Safe Links store only sharing rules (link label, purpose watermark text, optional hashed 4-digit PIN, expiry time, and view count)—never your document ID numbers or holder names.</p>
+      <p>When you revoke or remove a Safe Link from inside VaultTap, its temporary file copy is immediately deleted from storage. You can also delete local documents, packs, or your Google Drive backup at any time.</p>
       <p>To request account deletion or ask privacy questions, contact <a href="mailto:vaulttap.app@gmail.com" class="text-emerald-400 underline">vaulttap.app@gmail.com</a>.</p>
     </section>
 
