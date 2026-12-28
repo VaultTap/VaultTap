@@ -829,6 +829,11 @@
             <div class="max-h-[52vh] overflow-y-auto flex justify-center bg-slate-200/50 rounded-xl">
               <canvas id="watermarkCanvas" width="760" height="480" class="shadow-sm bg-white cursor-crosshair touch-none max-w-full h-auto"></canvas>
             </div>
+            <div id="sendPreviewNav" class="hidden mt-2 flex items-center justify-between gap-2 px-1">
+              <button type="button" id="sendPreviewPrevBtn" class="h-7 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 disabled:opacity-40 transition">‹ Prev</button>
+              <span id="sendPreviewNavLabel" class="text-[11px] font-semibold text-slate-600 truncate text-center flex-1"></span>
+              <button type="button" id="sendPreviewNextBtn" class="h-7 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 disabled:opacity-40 transition">Next ›</button>
+            </div>
             <div class="mt-2 flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
               <span class="flex items-center gap-1"><i data-lucide="square-dashed-mouse-pointer" class="w-3.5 h-3.5 text-slate-400"></i>Drag on image to black out sensitive info</span>
               <div class="flex items-center gap-2 shrink-0">
@@ -930,6 +935,21 @@
             </div>
 
             <div id="safeLinkPanel" class="hidden space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Link label</label>
+                <input id="safeLinkLabelInput" type="text" maxlength="60" placeholder="e.g. Hotel Check-in Docs" class="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20" />
+              </div>
+              <div id="safeLinkDocPickerWrap" class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-semibold text-slate-700">Documents in this Safe Link <span id="safeLinkSelectedCount" class="ml-1 text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded-full">0</span></label>
+                  <div class="flex items-center gap-2 text-[11px]">
+                    <button type="button" id="safeLinkSelectAllBtn" class="font-semibold text-indigo-700 hover:underline">All</button>
+                    <button type="button" id="safeLinkClearDocsBtn" class="font-semibold text-slate-500 hover:underline">Clear</button>
+                  </div>
+                </div>
+                <div id="safeLinkPackPresets" class="hidden flex flex-wrap gap-1.5"></div>
+                <div id="safeLinkDocList" class="max-h-40 overflow-y-auto space-y-1.5 pr-0.5"></div>
+              </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Link expires after</label>
                 <select id="linkExpirySelect" class="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none">
@@ -1050,7 +1070,7 @@
             <div class="flex items-center justify-between gap-2 pt-0.5">
               <button type="button" id="vtAutoScanBtn" class="h-8 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition shrink-0">
                 <i data-lucide="scan-text" class="w-3.5 h-3.5 text-emerald-400"></i>
-                <span>Auto-Scan Details</span>
+                <span>Scan Number</span>
               </button>
               <p id="vtOcrStatus" class="hidden text-[11px] text-slate-600 truncate flex-1 text-right"></p>
             </div>
@@ -3700,14 +3720,13 @@
 
           const applied = [];
 
-          const applyField = (id, val, label, onlyIfEmptyOrFilename = false) => {
+          // Number-only OCR: never overwrite title, holder name, category, issuer, or expiry
+          const applyNumberOnly = (id, val, label) => {
             if (!val) return;
             const el = document.getElementById(id);
             if (!el) return;
             const cur = (el.value || '').trim();
-            const filenameBase = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-            const isDefaultPlaceholder = onlyIfEmptyOrFilename && (cur === '' || cur.toLowerCase() === filenameBase.toLowerCase());
-            if (forceOverwrite || !cur || isDefaultPlaceholder) {
+            if (forceOverwrite || !cur) {
               el.value = val;
               el.classList.add('vt-autofilled');
               el.addEventListener('input', () => el.classList.remove('vt-autofilled'), { once: true });
@@ -3715,28 +3734,14 @@
             }
           };
 
-          applyField('newDocNumber', parsed.doc_number, 'Number');
-          applyField('newDocTitle', parsed.title, 'Title', true);
-          if (parsed.category) {
-            const catEl = document.getElementById('newDocCategory');
-            if (catEl && (forceOverwrite || catEl.value === 'Identity' || parsed.category !== 'Identity')) {
-              if (catEl.value !== parsed.category) {
-                catEl.value = parsed.category;
-                catEl.classList.add('vt-autofilled');
-                catEl.addEventListener('change', () => catEl.classList.remove('vt-autofilled'), { once: true });
-                applied.push('Category');
-              }
-            }
-          }
-          applyField('newDocIssuer', parsed.issuer, 'Issuer');
-          applyField('newDocExpiry', parsed.expiry, 'Expiry');
+          applyNumberOnly('newDocNumber', parsed.doc_number, 'Number');
 
           if (applied.length > 0) {
-            const badge = parsed.verified ? '✓ Verified' : '✓ Auto-filled';
-            vtSetOcrStatus(`${badge}: ${applied.join(', ')} — please verify`, 100, 'success');
-            showToast(parsed.verified ? `Verified & filled ${applied.length} field${applied.length > 1 ? 's' : ''}!` : `Auto-filled ${applied.length} field${applied.length > 1 ? 's' : ''}! Verify before saving.`, 'success');
+            const badge = parsed.verified ? '✓ Verified' : '✓ Detected';
+            vtSetOcrStatus(`${badge} number — please verify`, 100, 'success');
+            showToast(parsed.verified ? 'Verified ID number auto-filled!' : 'ID number auto-filled — verify before saving.', 'success');
           } else {
-            vtSetOcrStatus('No ID pattern found — enter details manually', null, 'warn');
+            vtSetOcrStatus('No ID number found — enter manually', null, 'warn');
           }
         } catch (err) {
           console.warn('VaultTap OCR error:', err);
@@ -4179,9 +4184,259 @@
         refreshIcons();
       }
 
+      function vtIsPdfDoc(doc) {
+        if (!doc) return false;
+        const t = String(doc.file_type || '').toLowerCase();
+        const p = String(doc.file_path || doc.file_name || doc.url || '').toLowerCase();
+        return t === 'application/pdf' || t === 'application/x-pdf' || /\.pdf($|\?|#)/.test(p);
+      }
+
+      function vtIsImageDoc(doc) {
+        if (!doc) return false;
+        if (vtIsPdfDoc(doc)) return false;
+        const t = String(doc.file_type || '').toLowerCase();
+        const p = String(doc.file_path || doc.file_name || '').toLowerCase();
+        return t.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic)($|\?|#)/.test(p);
+      }
+
+      async function vtEnsureDocPreviewUrl(doc) {
+        if (!doc || !doc.file_path) return null;
+        if (state.signedUrls[doc.file_path]) return state.signedUrls[doc.file_path];
+        if (typeof isLocalPath === 'function' && isLocalPath(doc.file_path)) {
+          try {
+            const blob = await getLocalFileBlob(doc.file_path);
+            if (blob) {
+              const objUrl = URL.createObjectURL(blob);
+              state.signedUrls[doc.file_path] = objUrl;
+              return objUrl;
+            }
+          } catch (_) {}
+        }
+        if (sb) {
+          try {
+            const { data } = await sb.storage.from(BUCKET).createSignedUrl(doc.file_path, 3600);
+            if (data && data.signedUrl) {
+              state.signedUrls[doc.file_path] = data.signedUrl;
+              return data.signedUrl;
+            }
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      async function vtLoadPdfDocument(sourceOrDoc) {
+        if (!window.pdfjsLib) throw new Error('PDF library unavailable');
+        if (sourceOrDoc && typeof sourceOrDoc === 'object' && sourceOrDoc.file_path) {
+          let blob = null;
+          try { blob = await vtLoadDocBlobForExport(sourceOrDoc); } catch (_) { blob = null; }
+          if (blob) {
+            const buf = await blob.arrayBuffer();
+            return await window.pdfjsLib.getDocument({ data: buf }).promise;
+          }
+          const url = await vtEnsureDocPreviewUrl(sourceOrDoc);
+          if (!url) throw new Error('No accessible PDF URL');
+          return await window.pdfjsLib.getDocument({ url }).promise;
+        }
+        const url = String(sourceOrDoc || '');
+        if (!url) throw new Error('Missing PDF source');
+        try {
+          const res = await fetch(url);
+          if (res && res.ok) {
+            const buf = await res.arrayBuffer();
+            return await window.pdfjsLib.getDocument({ data: buf }).promise;
+          }
+        } catch (_) {}
+        return await window.pdfjsLib.getDocument({ url }).promise;
+      }
+
       document.getElementById('quickNewLinkBtn').addEventListener('click', () => {
-        if (state.docs.length) openSendStudio([state.docs[0].id], state.docs[0].title, 'link');
+        if (state.docs.length) openSendStudio([], 'Shared Documents', 'link');
         else showToast('Upload a document first', 'warning');
+      });
+
+      function vtDeriveSafeLinkTitle(docIds) {
+        const docs = docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+        if (docs.length === 0) return 'Shared Documents';
+        if (docs.length === 1) return docs[0].title;
+        return `${docs.length} Documents`;
+      }
+
+      function renderSafeLinkDocPicker() {
+        const listEl = document.getElementById('safeLinkDocList');
+        const presetsEl = document.getElementById('safeLinkPackPresets');
+        const countEl = document.getElementById('safeLinkSelectedCount');
+        if (!listEl || !countEl) return;
+
+        const selectedSet = new Set(state.sendContext.docIds || []);
+        countEl.textContent = String(selectedSet.size);
+
+        if (presetsEl) {
+          if (state.packs && state.packs.length > 0) {
+            presetsEl.classList.remove('hidden');
+            presetsEl.innerHTML = state.packs.map(p => {
+              const pIds = (p.doc_ids || []).filter(id => state.docs.some(d => d.id === id));
+              const active = pIds.length > 0 && pIds.length === selectedSet.size && pIds.every(id => selectedSet.has(id));
+              return `<button type="button" data-sl-pack="${p.id}" class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'}">${escapeHtml(p.name)} (${pIds.length})</button>`;
+            }).join('');
+            presetsEl.querySelectorAll('[data-sl-pack]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                const pack = state.packs.find(p => p.id === btn.dataset.slPack);
+                if (!pack) return;
+                const pIds = (pack.doc_ids || []).filter(id => state.docs.some(d => d.id === id));
+                state.sendContext.docIds = pIds;
+                state.sendContext.title = pack.name;
+                const lbl = document.getElementById('safeLinkLabelInput');
+                if (lbl) lbl.value = pack.name;
+                state.previewDocIndex = 0;
+                state.previewPdfPage = 1;
+                state.previewPdfPageCount = 1;
+                state.redactBoxes = [];
+                updateRedactControls();
+                renderSendPackChips();
+                renderSafeLinkDocPicker();
+                drawWatermarkPreview();
+              });
+            });
+          } else {
+            presetsEl.classList.add('hidden');
+          }
+        }
+
+        if (!state.docs.length) {
+          listEl.innerHTML = '<p class="text-[11px] text-slate-500 text-center py-2">No documents in your vault yet.</p>';
+          return;
+        }
+
+        listEl.innerHTML = state.docs.map(d => {
+          const checked = selectedSet.has(d.id);
+          const typeLabel = vtIsPdfDoc(d) ? 'PDF' : (vtIsImageDoc(d) ? 'IMG' : 'CARD');
+          return `<label class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl border cursor-pointer transition ${checked ? 'bg-white border-indigo-300 shadow-xs' : 'bg-white/60 border-slate-200 hover:bg-white'}">
+            <input type="checkbox" data-sl-doc="${d.id}" ${checked ? 'checked' : ''} class="w-4 h-4 rounded accent-indigo-600 shrink-0" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(d.title)}</p>
+              <p class="text-[10px] text-slate-500 truncate">${escapeHtml(d.category || 'Personal')}</p>
+            </div>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${typeLabel === 'PDF' ? 'bg-rose-50 text-rose-700 border border-rose-200' : (typeLabel === 'IMG' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200')}">${typeLabel}</span>
+          </label>`;
+        }).join('');
+
+        listEl.querySelectorAll('[data-sl-doc]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            const id = cb.dataset.slDoc;
+            const cur = new Set(state.sendContext.docIds || []);
+            if (cb.checked) cur.add(id);
+            else cur.delete(id);
+            state.sendContext.docIds = Array.from(cur);
+            const lbl = document.getElementById('safeLinkLabelInput');
+            const nextTitle = (lbl && lbl.value.trim()) ? lbl.value.trim() : vtDeriveSafeLinkTitle(state.sendContext.docIds);
+            state.sendContext.title = nextTitle;
+            if (lbl && !lbl.dataset.userEdited) lbl.value = vtDeriveSafeLinkTitle(state.sendContext.docIds);
+            document.getElementById('sendModalTitle').textContent = `Safe Send — ${state.sendContext.title}`;
+            if (state.previewDocIndex >= state.sendContext.docIds.length) state.previewDocIndex = 0;
+            state.previewPdfPage = 1;
+            state.previewPdfPageCount = 1;
+            state.redactBoxes = [];
+            updateRedactControls();
+            renderSendPackChips();
+            renderSafeLinkDocPicker();
+            drawWatermarkPreview();
+          });
+        });
+      }
+
+      document.getElementById('safeLinkSelectAllBtn').addEventListener('click', () => {
+        state.sendContext.docIds = state.docs.map(d => d.id);
+        const lbl = document.getElementById('safeLinkLabelInput');
+        if (lbl && !lbl.dataset.userEdited) lbl.value = vtDeriveSafeLinkTitle(state.sendContext.docIds);
+        state.sendContext.title = (lbl && lbl.value.trim()) || vtDeriveSafeLinkTitle(state.sendContext.docIds);
+        document.getElementById('sendModalTitle').textContent = `Safe Send — ${state.sendContext.title}`;
+        state.previewDocIndex = 0;
+        state.previewPdfPage = 1;
+        renderSendPackChips();
+        renderSafeLinkDocPicker();
+        drawWatermarkPreview();
+      });
+
+      document.getElementById('safeLinkClearDocsBtn').addEventListener('click', () => {
+        state.sendContext.docIds = [];
+        const lbl = document.getElementById('safeLinkLabelInput');
+        if (lbl && !lbl.dataset.userEdited) lbl.value = 'Shared Documents';
+        state.sendContext.title = (lbl && lbl.value.trim()) || 'Shared Documents';
+        document.getElementById('sendModalTitle').textContent = `Safe Send — ${state.sendContext.title}`;
+        state.previewDocIndex = 0;
+        state.previewPdfPage = 1;
+        renderSendPackChips();
+        renderSafeLinkDocPicker();
+        drawWatermarkPreview();
+      });
+
+      document.getElementById('safeLinkLabelInput').addEventListener('input', (e) => {
+        e.target.dataset.userEdited = e.target.value.trim() ? '1' : '';
+        state.sendContext.title = e.target.value.trim() || vtDeriveSafeLinkTitle(state.sendContext.docIds);
+        document.getElementById('sendModalTitle').textContent = `Safe Send — ${state.sendContext.title}`;
+      });
+
+      function renderSendPackChips() {
+        const chips = document.getElementById('sendPackChips');
+        const ids = state.sendContext.docIds || [];
+        if (ids.length > 1) {
+          chips.classList.remove('hidden');
+          chips.innerHTML = ids.map((id, idx) => {
+            const d = state.docs.find(x => x.id === id);
+            if (!d) return '';
+            const active = idx === (state.previewDocIndex || 0);
+            const tag = vtIsPdfDoc(d) ? 'PDF' : (vtIsImageDoc(d) ? 'IMG' : 'CARD');
+            return `<button type="button" data-preview-idx="${idx}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${active ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-400'}"><span>${escapeHtml(d.title)}</span><span class="text-[9px] opacity-75">${tag}</span></button>`;
+          }).join('');
+          chips.querySelectorAll('[data-preview-idx]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              state.previewDocIndex = parseInt(btn.dataset.previewIdx, 10) || 0;
+              state.previewPdfPage = 1;
+              state.previewPdfPageCount = 1;
+              state.redactBoxes = [];
+              updateRedactControls();
+              renderSendPackChips();
+              drawWatermarkPreview();
+            });
+          });
+        } else {
+          chips.classList.add('hidden');
+          chips.innerHTML = '';
+        }
+      }
+
+      document.getElementById('sendPreviewPrevBtn').addEventListener('click', () => {
+        const docs = (state.sendContext.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+        if (!docs.length) return;
+        const active = docs[state.previewDocIndex || 0];
+        if (active && vtIsPdfDoc(active) && (state.previewPdfPage || 1) > 1) {
+          state.previewPdfPage = (state.previewPdfPage || 1) - 1;
+        } else if ((state.previewDocIndex || 0) > 0) {
+          state.previewDocIndex = (state.previewDocIndex || 0) - 1;
+          state.previewPdfPage = 1;
+          state.previewPdfPageCount = 1;
+        }
+        state.redactBoxes = [];
+        updateRedactControls();
+        renderSendPackChips();
+        drawWatermarkPreview();
+      });
+
+      document.getElementById('sendPreviewNextBtn').addEventListener('click', () => {
+        const docs = (state.sendContext.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+        if (!docs.length) return;
+        const active = docs[state.previewDocIndex || 0];
+        if (active && vtIsPdfDoc(active) && (state.previewPdfPage || 1) < (state.previewPdfPageCount || 1)) {
+          state.previewPdfPage = (state.previewPdfPage || 1) + 1;
+        } else if ((state.previewDocIndex || 0) < docs.length - 1) {
+          state.previewDocIndex = (state.previewDocIndex || 0) + 1;
+          state.previewPdfPage = 1;
+          state.previewPdfPageCount = 1;
+        }
+        state.redactBoxes = [];
+        updateRedactControls();
+        renderSendPackChips();
+        drawWatermarkPreview();
       });
 
       // Safe Send Studio (Clean Native Aspect-Ratio Export!)
@@ -4191,31 +4446,35 @@
         document.getElementById('modeLinkBtn').className = mode === 'link' ? 'py-1.5 rounded-lg text-xs font-semibold transition bg-white text-indigo-700 shadow-xs' : 'py-1.5 rounded-lg text-xs font-semibold transition text-slate-600';
         document.getElementById('directSendPanel').classList.toggle('hidden', mode !== 'direct');
         document.getElementById('safeLinkPanel').classList.toggle('hidden', mode !== 'link');
+        if (mode === 'link') renderSafeLinkDocPicker();
       }
       document.getElementById('modeDirectBtn').addEventListener('click', () => setSendMode('direct'));
       document.getElementById('modeLinkBtn').addEventListener('click', () => setSendMode('link'));
 
       function openSendStudio(docIds, title, initialMode = 'direct') {
-        state.sendContext = { docIds, title };
+        const cleanIds = Array.isArray(docIds) ? docIds.filter(id => state.docs.some(d => d.id === id)) : [];
+        state.sendContext = { docIds: cleanIds, title: title || vtDeriveSafeLinkTitle(cleanIds) };
+        state.previewDocIndex = 0;
+        state.previewPdfPage = 1;
+        state.previewPdfPageCount = 1;
         state.redactBoxes = [];
         updateRedactControls();
-        document.getElementById('sendModalTitle').textContent = `Safe Send — ${title}`;
-        const chips = document.getElementById('sendPackChips');
-        if (docIds.length > 1) {
-          chips.classList.remove('hidden');
-          chips.innerHTML = docIds.map(id => {
-            const d = state.docs.find(x => x.id === id);
-            return d ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-700">${escapeHtml(d.title)}</span>` : '';
-          }).join('');
-        } else chips.classList.add('hidden');
+        document.getElementById('sendModalTitle').textContent = `Safe Send — ${state.sendContext.title}`;
+        const lbl = document.getElementById('safeLinkLabelInput');
+        if (lbl) {
+          lbl.value = state.sendContext.title;
+          lbl.dataset.userEdited = '';
+        }
+        renderSendPackChips();
         setSendMode(initialMode);
         updatePurposeChipStyles();
-        const onlyDoc = docIds.length === 1 ? state.docs.find(d => d.id === docIds[0]) : null;
+        const onlyDoc = cleanIds.length === 1 ? state.docs.find(d => d.id === cleanIds[0]) : null;
         const convToggle = document.getElementById('toggleFormatConvert'); if (convToggle) convToggle.checked = false; document.getElementById('formatOptionsWrap').classList.add('hidden');
         document.getElementById('toggleLinkPin').checked = false; document.getElementById('linkPinControls').classList.add('hidden'); document.getElementById('linkPinInput').value = '';
-        state.exportFormat = (onlyDoc && onlyDoc.file_type === 'application/pdf') ? 'pdf' : (docIds.length > 1 ? 'pdf' : 'jpg');
-        state.pdfFirstPageImg = null;
+        state.exportFormat = (onlyDoc && vtIsPdfDoc(onlyDoc)) ? 'pdf' : (cleanIds.length > 1 ? 'pdf' : 'jpg');
+        state.pdfPageCache = state.pdfPageCache || {};
         openModal('sendModal');
+        renderSafeLinkDocPicker();
         drawWatermarkPreview();
         updateFormatUi();
         refreshIcons();
@@ -4317,66 +4576,111 @@
         const wmOpacity = (parseInt(document.getElementById('watermarkOpacity').value, 10) || 30) / 100;
         const fullStamp = includeDate ? `${wmTextRaw.toUpperCase()}  •  ${TODAY_LABEL.toUpperCase()}` : wmTextRaw.toUpperCase();
 
-        const singleDoc = docs.length === 1 ? docs[0] : null;
-        const singleUrl = singleDoc && singleDoc.file_path ? state.signedUrls[singleDoc.file_path] : null;
-        const singleIsImg = singleDoc && singleDoc.file_type && singleDoc.file_type.startsWith('image/') && singleUrl;
-        const singleIsPdf = singleDoc && singleDoc.file_type === 'application/pdf' && singleUrl;
+        const navEl = document.getElementById('sendPreviewNav');
+        const navLabel = document.getElementById('sendPreviewNavLabel');
+        const prevBtn = document.getElementById('sendPreviewPrevBtn');
+        const nextBtn = document.getElementById('sendPreviewNextBtn');
 
-        if (singleIsImg) {
-          const img = loadCorsImage(singleUrl);
-          if (img && img.complete && img.naturalWidth > 0) {
-            const maxDim = 1600;
-            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-            const targetW = Math.round(img.naturalWidth * scale);
-            const targetH = Math.round(img.naturalHeight * scale);
-            if (canvas.width !== targetW || canvas.height !== targetH) { canvas.width = targetW; canvas.height = targetH; }
-            ctx.clearRect(0, 0, targetW, targetH);
-            ctx.drawImage(img, 0, 0, targetW, targetH);
-            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
-            if (wmOn) drawWatermarkOnCtx(ctx, targetW, targetH, fullStamp, wmOpacity);
-          } else {
+        if (docs.length === 0) {
+          if (navEl) navEl.classList.add('hidden');
+          canvas.width = 760; canvas.height = 360;
+          ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 760, 360);
+          ctx.fillStyle = '#64748b'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('Select at least 1 document to preview', 380, 180); ctx.textAlign = 'left';
+          const badge0 = document.getElementById('previewBadge');
+          if (badge0) badge0.textContent = 'No selection';
+          if (document.getElementById('estFileSize')) updateFormatUi();
+          return;
+        }
+
+        if (state.previewDocIndex == null || state.previewDocIndex >= docs.length) state.previewDocIndex = 0;
+        const activeDoc = docs[state.previewDocIndex];
+        const activePage = Math.max(1, state.previewPdfPage || 1);
+        const activeIsPdf = vtIsPdfDoc(activeDoc);
+        const activeIsImg = vtIsImageDoc(activeDoc);
+        const activeUrl = activeDoc && activeDoc.file_path ? state.signedUrls[activeDoc.file_path] : null;
+
+        if (navEl) {
+          const showNav = docs.length > 1 || (activeIsPdf && (state.previewPdfPageCount || 1) > 1);
+          navEl.classList.toggle('hidden', !showNav);
+          if (showNav) {
+            const pagePart = activeIsPdf && (state.previewPdfPageCount || 1) > 1 ? ` · p${activePage}/${state.previewPdfPageCount}` : '';
+            navLabel.textContent = `${state.previewDocIndex + 1}/${docs.length} · ${activeDoc.title}${pagePart}`;
+            prevBtn.disabled = state.previewDocIndex === 0 && (!activeIsPdf || activePage <= 1);
+            nextBtn.disabled = state.previewDocIndex >= docs.length - 1 && (!activeIsPdf || activePage >= (state.previewPdfPageCount || 1));
+          }
+        }
+
+        if (activeIsImg && activeDoc.file_path) {
+          if (!activeUrl) {
             canvas.width = 640; canvas.height = 420;
             ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 640, 420);
             ctx.fillStyle = '#64748b'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText('Loading original image...', 320, 210); ctx.textAlign = 'left';
-          }
-        } else if (singleIsPdf) {
-          const cached = state.pdfFirstPageImg && state.pdfFirstPageImg.url === singleUrl ? state.pdfFirstPageImg.canvas : null;
-          if (cached) {
-            if (canvas.width !== cached.width || canvas.height !== cached.height) {
-              canvas.width = cached.width; canvas.height = cached.height;
+            ctx.fillText(`Loading ${activeDoc.title}...`, 320, 210); ctx.textAlign = 'left';
+            vtEnsureDocPreviewUrl(activeDoc).then(u => { if (u) drawWatermarkPreview(); });
+          } else {
+            const img = loadCorsImage(activeUrl);
+            if (img && img.complete && img.naturalWidth > 0) {
+              const maxDim = 1600;
+              const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+              const targetW = Math.round(img.naturalWidth * scale);
+              const targetH = Math.round(img.naturalHeight * scale);
+              if (canvas.width !== targetW || canvas.height !== targetH) { canvas.width = targetW; canvas.height = targetH; }
+              ctx.clearRect(0, 0, targetW, targetH);
+              ctx.drawImage(img, 0, 0, targetW, targetH);
+              state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
+              if (wmOn) drawWatermarkOnCtx(ctx, targetW, targetH, fullStamp, wmOpacity);
+            } else {
+              canvas.width = 640; canvas.height = 420;
+              ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 640, 420);
+              ctx.fillStyle = '#64748b'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
+              ctx.fillText('Loading original image...', 320, 210); ctx.textAlign = 'left';
             }
-            ctx.drawImage(cached, 0, 0);
+          }
+        } else if (activeIsPdf && activeDoc.file_path) {
+          state.pdfPageCache = state.pdfPageCache || {};
+          const cacheKey = `${activeDoc.id}:${activePage}`;
+          const cached = state.pdfPageCache[cacheKey];
+          if (cached && cached.canvas) {
+            state.previewPdfPageCount = cached.numPages || 1;
+            if (navEl && (docs.length > 1 || cached.numPages > 1)) {
+              navEl.classList.remove('hidden');
+              const pagePart = cached.numPages > 1 ? ` · p${activePage}/${cached.numPages}` : '';
+              navLabel.textContent = `${state.previewDocIndex + 1}/${docs.length} · ${activeDoc.title}${pagePart}`;
+              prevBtn.disabled = state.previewDocIndex === 0 && activePage <= 1;
+              nextBtn.disabled = state.previewDocIndex >= docs.length - 1 && activePage >= cached.numPages;
+            }
+            if (canvas.width !== cached.canvas.width || canvas.height !== cached.canvas.height) {
+              canvas.width = cached.canvas.width; canvas.height = cached.canvas.height;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(cached.canvas, 0, 0);
             state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
             if (wmOn) drawWatermarkOnCtx(ctx, canvas.width, canvas.height, fullStamp, wmOpacity);
           } else {
-            canvas.width = 760; canvas.height = 420;
-            ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 760, 420);
+            canvas.width = 760; canvas.height = 460;
+            ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 760, 460);
             ctx.fillStyle = '#64748b'; ctx.font = '600 15px Inter, sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText('Rendering PDF preview for conversion...', 380, 210); ctx.textAlign = 'left';
-            renderPdfPreviewToCache(singleUrl);
+            ctx.fillText(`Rendering PDF preview (${activeDoc.title})...`, 380, 230); ctx.textAlign = 'left';
+            renderPdfPreviewToCache(activeDoc, activePage);
           }
         } else {
-          canvas.width = 760; canvas.height = 480;
-          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 760, 480);
-          docs.slice(0, 4).forEach((doc, idx) => {
-            const cols = docs.length === 1 ? 1 : 2;
-            const w = docs.length === 1 ? 640 : 346;
-            const h = docs.length === 1 ? 340 : 200;
-            const x = docs.length === 1 ? 60 : (idx % 2 === 0 ? 24 : 390);
-            const y = docs.length === 1 ? 70 : (Math.floor(idx / 2) === 0 ? 28 : 250);
-            const [c1, c2] = PALETTES[doc.category] || ['#0f172a', '#334155'];
-            const g = ctx.createLinearGradient(x, y, x + w, y + h);
-            g.addColorStop(0, c1); g.addColorStop(1, c2);
-            ctx.save(); roundRectPath(ctx, x, y, w, h, 18); ctx.fillStyle = g; ctx.fill();
-            ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '600 12px Inter, sans-serif'; ctx.fillText((doc.issuer || doc.category).toUpperCase(), x + 22, y + 36);
-            ctx.fillStyle = '#fff'; ctx.font = '800 24px Inter, sans-serif'; ctx.fillText(doc.title, x + 22, y + 70);
-            ctx.font = '700 18px ui-monospace, monospace';
-            ctx.fillText(maskOn ? maskString(doc.doc_number || '') : (doc.doc_number || ''), x + 22, y + h - 26);
-            ctx.restore();
-          });
+          // True metadata-only document (no uploaded file attached)
+          canvas.width = 760; canvas.height = 420;
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 760, 420);
+          const [c1, c2] = PALETTES[activeDoc.category] || ['#0f172a', '#334155'];
+          const g = ctx.createLinearGradient(60, 40, 700, 380);
+          g.addColorStop(0, c1); g.addColorStop(1, c2);
+          ctx.save(); roundRectPath(ctx, 60, 40, 640, 340, 20); ctx.fillStyle = g; ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '600 12px Inter, sans-serif'; ctx.fillText((activeDoc.issuer || activeDoc.category || 'CARD ONLY').toUpperCase(), 88, 80);
+          ctx.fillStyle = '#fff'; ctx.font = '800 26px Inter, sans-serif'; ctx.fillText(activeDoc.title, 88, 120);
+          ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = '500 13px Inter, sans-serif'; ctx.fillText('No file attached — card details preview', 88, 150);
+          ctx.fillStyle = '#fff'; ctx.font = '700 20px ui-monospace, monospace';
+          ctx.fillText(maskOn ? maskString(activeDoc.doc_number || '') : (activeDoc.doc_number || ''), 88, 344);
+          ctx.restore();
           state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
-          if (wmOn) drawWatermarkOnCtx(ctx, 760, 480, fullStamp, wmOpacity);
+          if (wmOn) drawWatermarkOnCtx(ctx, 760, 420, fullStamp, wmOpacity);
         }
 
         const badge = document.getElementById('previewBadge');
@@ -4572,7 +4876,7 @@
         const fontRegular = await merged.embedFont(StandardFonts.Helvetica);
 
         // If single non-PDF doc with user redactions/live preview canvas, use wmCanvas directly so redactions are preserved
-        if (isSingleDoc && docs[0].file_type !== 'application/pdf' && typeof wmCanvas !== 'undefined' && wmCanvas.width > 0) {
+        if (isSingleDoc && !vtIsPdfDoc(docs[0]) && typeof wmCanvas !== 'undefined' && wmCanvas.width > 0) {
           const pngBytes = await fetch(wmCanvas.toDataURL('image/png')).then(r => r.arrayBuffer());
           const pngImg = await merged.embedPng(pngBytes);
           const page = merged.addPage([pngImg.width, pngImg.height]);
@@ -4655,23 +4959,45 @@
         return merged.save();
       }
 
-      let pdfRenderBusy = false;
-      async function renderPdfPreviewToCache(url) {
-        if (!window.pdfjsLib || pdfRenderBusy) return;
-        pdfRenderBusy = true;
+      const pdfRenderInFlight = new Set();
+      async function renderPdfPreviewToCache(doc, pageNum = 1) {
+        if (!doc || !window.pdfjsLib) return;
+        const cacheKey = `${doc.id}:${pageNum}`;
+        if (pdfRenderInFlight.has(cacheKey)) return;
+        pdfRenderInFlight.add(cacheKey);
         try {
-          const pdf = await window.pdfjsLib.getDocument({ url }).promise;
-          const page = await pdf.getPage(1);
-          const vp = page.getViewport({ scale: 1.6 });
+          const pdf = await vtLoadPdfDocument(doc);
+          const safePage = Math.max(1, Math.min(pageNum, pdf.numPages || 1));
+          const page = await pdf.getPage(safePage);
+          const baseVp = page.getViewport({ scale: 1 });
+          const targetScale = Math.min(2.0, 1100 / Math.max(1, baseVp.width));
+          const vp = page.getViewport({ scale: targetScale });
           const off = document.createElement('canvas');
           off.width = Math.round(vp.width);
           off.height = Math.round(vp.height);
-          await page.render({ canvasContext: off.getContext('2d'), viewport: vp }).promise;
-          state.pdfFirstPageImg = { url, canvas: off };
+          const offCtx = off.getContext('2d');
+          offCtx.fillStyle = '#ffffff';
+          offCtx.fillRect(0, 0, off.width, off.height);
+          await page.render({ canvasContext: offCtx, viewport: vp }).promise;
+          state.pdfPageCache = state.pdfPageCache || {};
+          state.pdfPageCache[cacheKey] = { canvas: off, numPages: pdf.numPages || 1 };
+          state.pdfFirstPageImg = { url: state.signedUrls[doc.file_path] || doc.id, canvas: off };
           drawWatermarkPreview();
           updateFormatUi();
-        } catch (e) {}
-        pdfRenderBusy = false;
+        } catch (e) {
+          console.warn('VaultTap PDF preview error:', e);
+          const c = document.getElementById('watermarkCanvas');
+          if (c) {
+            const ctx = c.getContext('2d');
+            c.width = 760; c.height = 360;
+            ctx.fillStyle = '#fef2f2'; ctx.fillRect(0, 0, 760, 360);
+            ctx.fillStyle = '#b91c1c'; ctx.font = '600 14px Inter, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText('Could not render PDF preview — try reopening or check connection.', 380, 180);
+            ctx.textAlign = 'left';
+          }
+        } finally {
+          pdfRenderInFlight.delete(cacheKey);
+        }
       }
 
       function formatBytes(bytes) {
@@ -4822,6 +5148,9 @@
 
       document.getElementById('generateLinkBtn').addEventListener('click', async () => {
         if (!sb || !state.user) return;
+        if (!state.sendContext.docIds || state.sendContext.docIds.length === 0) return showToast('Select at least 1 document', 'warning');
+        const labelVal = document.getElementById('safeLinkLabelInput') ? document.getElementById('safeLinkLabelInput').value.trim() : '';
+        if (labelVal) state.sendContext.title = labelVal;
         const token = Math.random().toString(36).slice(2, 7) + '-' + Math.random().toString(36).slice(2, 7);
         const expChoice = document.getElementById('linkExpirySelect').value;
         const usePin = document.getElementById('toggleLinkPin').checked;
@@ -4875,13 +5204,14 @@
       }
 
       // Shared PDF multi-page inline renderer (works cleanly on Android APK WebView & mobile browsers)
-      async function renderPdfPagesInto(container, url, watermarkStamp = '') {
+      async function renderPdfPagesInto(container, urlOrDoc, watermarkStamp = '') {
+        const fallbackUrl = (typeof urlOrDoc === 'string') ? urlOrDoc : (urlOrDoc && urlOrDoc.file_path ? (state.signedUrls[urlOrDoc.file_path] || '') : '');
         if (!window.pdfjsLib) {
-          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-slate-300">Inline PDF preview library unavailable.</p><a href="${url}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open PDF</a></div>`;
+          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-slate-300">Inline PDF preview library unavailable.</p>${fallbackUrl ? `<a href="${fallbackUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open PDF</a>` : ''}</div>`;
           return;
         }
         try {
-          const pdf = await window.pdfjsLib.getDocument({ url }).promise;
+          const pdf = await vtLoadPdfDocument(urlOrDoc);
           container.innerHTML = '';
           const meta = document.createElement('div');
           meta.className = 'w-full max-w-3xl shrink-0 flex items-center justify-between text-[11px] text-slate-400 px-1';
@@ -4910,10 +5240,13 @@
             pageBadge.textContent = `${pageNum}/${pdf.numPages}`;
             wrap.appendChild(pageBadge);
             container.appendChild(wrap);
-            await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+            const rCtx = canvas.getContext('2d');
+            rCtx.fillStyle = '#ffffff';
+            rCtx.fillRect(0, 0, canvas.width, canvas.height);
+            await page.render({ canvasContext: rCtx, viewport: vp }).promise;
           }
         } catch (err) {
-          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-red-300">Could not render PDF inline.</p><a href="${url}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Externally</a></div>`;
+          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-red-300">Could not render PDF inline.</p>${fallbackUrl ? `<a href="${fallbackUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Externally</a>` : ''}</div>`;
         }
       }
 
@@ -5170,12 +5503,12 @@
           } catch (_) {}
         }
 
-        const isPdf = doc.file_type === 'application/pdf';
-        const isImg = doc.file_type && doc.file_type.startsWith('image/');
+        const isPdf = vtIsPdfDoc(doc);
+        const isImg = vtIsImageDoc(doc);
 
-        if (url && isPdf) {
+        if (isPdf && (url || doc.file_path)) {
           body.innerHTML = `<div id="dvPdfWrap" class="w-full flex flex-col items-center gap-4"><div class="py-12 text-sm text-slate-400">Rendering PDF pages...</div></div>`;
-          await renderPdfPagesInto(document.getElementById('dvPdfWrap'), url);
+          await renderPdfPagesInto(document.getElementById('dvPdfWrap'), doc);
           return;
         }
 
@@ -5365,7 +5698,7 @@
           titleEl.textContent = data.target_label || 'Shared Document';
           const stamp = escapeHtml((data.purpose || 'VIEW ONLY COPY').toUpperCase());
           const docsHtml = (data.docs || []).map(d => {
-            if (d.file_type === 'application/pdf') {
+            if (vtIsPdfDoc(d)) {
               return `
                 <div class="w-full max-w-3xl shrink-0 space-y-2">
                   <p class="font-bold text-sm text-center text-white/90">${escapeHtml(d.title)}</p>
