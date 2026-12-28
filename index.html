@@ -2336,38 +2336,99 @@
         } catch (_) {}
       }
 
+      function vtLocalMetaKey(kind) {
+        const uid = (state.user && state.user.id) ? state.user.id : 'anon';
+        return `vt_local_${kind}_v50_${uid}`;
+      }
+
+      function vtLoadLocalVault() {
+        try {
+          const docsRaw = localStorage.getItem(vtLocalMetaKey('docs'));
+          const packsRaw = localStorage.getItem(vtLocalMetaKey('packs'));
+          if (docsRaw) state.docs = JSON.parse(docsRaw) || [];
+          if (packsRaw) state.packs = JSON.parse(packsRaw) || [];
+          return Boolean(docsRaw || packsRaw);
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function vtSaveLocalVault() {
+        try {
+          localStorage.setItem(vtLocalMetaKey('docs'), JSON.stringify(state.docs || []));
+          localStorage.setItem(vtLocalMetaKey('packs'), JSON.stringify(state.packs || []));
+        } catch (_) {}
+        if (typeof vtSaveOfflineSnapshot === 'function') vtSaveOfflineSnapshot();
+      }
+
+      async function vtMigrateLegacySupabaseMetaOnce() {
+        if (!sb || !state.user) return;
+        const flagKey = vtLocalMetaKey('migrated');
+        if (localStorage.getItem(flagKey) === '1') return;
+        try {
+          const [dRes, pRes] = await Promise.all([
+            sb.from('documents').select('*').order('created_at', { ascending: false }),
+            sb.from('packs').select('*').order('created_at', { ascending: false })
+          ]);
+          let changed = false;
+          if (dRes && !dRes.error && Array.isArray(dRes.data) && dRes.data.length > 0) {
+            const seen = new Set((state.docs || []).map(d => d.id));
+            for (const d of dRes.data) {
+              if (!seen.has(d.id)) { state.docs.push(d); seen.add(d.id); changed = true; }
+            }
+          }
+          if (pRes && !pRes.error && Array.isArray(pRes.data) && pRes.data.length > 0) {
+            const seenP = new Set((state.packs || []).map(p => p.id));
+            for (const p of pRes.data) {
+              if (!seenP.has(p.id)) { state.packs.push(p); seenP.add(p.id); changed = true; }
+            }
+          }
+          localStorage.setItem(flagKey, '1');
+          if (changed) {
+            vtSaveLocalVault();
+            vtScheduleDriveAutoBackup();
+            showToast('Moved your vault metadata onto this device!', 'success');
+          }
+        } catch (_) {}
+      }
+
+      async function vtCleanupSafeLinkFiles(link) {
+        if (!sb || !link) return;
+        const files = Array.isArray(link.shared_files) ? link.shared_files : [];
+        const paths = files.map(f => f && f.path).filter(Boolean);
+        if (paths.length > 0) {
+          try { await sb.storage.from(BUCKET).remove(paths); } catch (_) {}
+        }
+      }
+
       async function syncFromCloud() {
         if (!sb || !state.user) return false;
+        vtLoadLocalVault();
+        renderAll();
         if (!navigator.onLine) {
           await vtRestoreLocalSnapshotToUi();
           if (typeof vtShowOfflinePopup === 'function') vtShowOfflinePopup();
           return false;
         }
         try {
-          const [dRes, pRes, lRes] = await Promise.all([
-            sb.from('documents').select('*').order('created_at', { ascending: false }),
-            sb.from('packs').select('*').order('created_at', { ascending: false }),
-            sb.from('safe_links').select('*').order('created_at', { ascending: false })
-          ]);
-          if (dRes.error) {
-            if (vtIsNetworkErr(dRes.error)) {
-              await vtRestoreLocalSnapshotToUi();
-              if (typeof vtShowOfflinePopup === 'function') vtShowOfflinePopup();
-              return false;
-            }
-            showToast('Could not load documents: ' + dRes.error.message, 'warning');
-            state.isLoadingCloud = false;
-            renderAll();
+          // One-time import from legacy Supabase documents/packs tables into local-only storage
+          await vtMigrateLegacySupabaseMetaOnce();
+
+          // Only safe_links rules are fetched from Supabase (zero document metadata!)
+          const lRes = await sb.from('safe_links').select('*').order('created_at', { ascending: false });
+          if (lRes && lRes.error && vtIsNetworkErr(lRes.error)) {
+            await vtRestoreLocalSnapshotToUi();
+            if (typeof vtShowOfflinePopup === 'function') vtShowOfflinePopup();
             return false;
           }
-          state.docs = dRes.data || [];
-          state.packs = (pRes && !pRes.error && pRes.data) ? pRes.data : state.packs;
-          state.links = (lRes && !lRes.error && lRes.data) ? lRes.data : state.links;
+          if (lRes && !lRes.error && Array.isArray(lRes.data)) {
+            state.links = lRes.data;
+          }
           state.isLoadingCloud = false;
-          if (typeof vtSaveOfflineSnapshot === 'function') vtSaveOfflineSnapshot();
+          vtSaveLocalVault();
           renderAll();
 
-          // Load on-device files immediately + fetch signed URLs only for cloud-synced docs
+          // Load on-device files immediately + any legacy cloud signed URLs
           const localChanged = await ensureLocalUrlsLoaded();
           if (localChanged) renderAll();
           updateLocalStorageBadge();
@@ -2393,7 +2454,7 @@
             if (typeof vtShowOfflinePopup === 'function') vtShowOfflinePopup();
             return false;
           }
-          showToast('Could not sync vault right now', 'warning');
+          showToast('Could not sync safe links right now', 'warning');
           return false;
         } finally {
           state.isLoadingCloud = false;
@@ -2476,17 +2537,25 @@
             state.signedUrls[key] = URL.createObjectURL(blob);
             restored++;
           }
-          // Restore any metadata records missing from this account
-          if (sb && state.user && Array.isArray(data.docs)) {
+          // Restore document & pack metadata strictly onto this device (never Supabase)
+          if (Array.isArray(data.docs)) {
             const existingIds = new Set(state.docs.map(d => d.id));
             const existingPaths = new Set(state.docs.map(d => d.file_path).filter(Boolean));
             for (const d of data.docs) {
               if (existingIds.has(d.id) || (d.file_path && existingPaths.has(d.file_path))) continue;
-              const { id, created_at, ...rest } = d;
-              await sb.from('documents').insert({ ...rest, user_id: state.user.id });
+              state.docs.push({ ...d, id: d.id || ('doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)) });
             }
           }
-          await syncFromCloud();
+          if (Array.isArray(data.packs)) {
+            const existingPIds = new Set(state.packs.map(p => p.id));
+            for (const p of data.packs) {
+              if (existingPIds.has(p.id)) continue;
+              state.packs.push({ ...p, id: p.id || ('pack_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)) });
+            }
+          }
+          vtSaveLocalVault();
+          renderAll();
+          vtScheduleDriveAutoBackup();
           updateLocalStorageBadge();
           showToast(`Restored ${restored} local file(s)!`, 'success');
         } catch (err) {
@@ -3881,25 +3950,28 @@
           };
 
           if (isEditing) {
-            const { error: dbErr } = await sb.from('documents').update(payload).eq('id', state.editingDocId);
-            if (dbErr) throw dbErr;
+            const idx = state.docs.findIndex(d => d.id === state.editingDocId);
+            if (idx === -1) throw new Error('Document not found');
+            state.docs[idx] = { ...state.docs[idx], ...payload, updated_at: new Date().toISOString() };
             if (state.pendingFile && oldFilePath && oldFilePath !== file_path) {
               if (isLocalPath(oldFilePath)) await deleteLocalFile(oldFilePath);
               else try { await sb.storage.from(BUCKET).remove([oldFilePath]); } catch (_) {}
             }
           } else {
-            const { error: dbErr } = await sb.from('documents').insert({ ...payload, user_id: state.user.id });
-            if (dbErr) throw dbErr;
+            const newId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
+            state.docs.unshift({ id: newId, user_id: state.user ? state.user.id : 'local', created_at: new Date().toISOString(), ...payload });
           }
+          vtSaveLocalVault();
 
           e.target.reset();
           state.editingDocId = null;
           state.pendingFile = null;
           clearPendingPreview();
           closeModal('addModal');
+          renderAll();
+          updateLocalStorageBadge();
           vtScheduleDriveAutoBackup();
-          await syncFromCloud();
-          showToast(isEditing ? 'Document updated!' : 'Saved on your device!', 'success');
+          showToast(isEditing ? 'Document updated on device!' : 'Saved on your device!', 'success');
         } catch (err) {
           showToast(err.message || (isEditing ? 'Update failed' : 'Upload failed'), 'warning');
         } finally {
@@ -4002,17 +4074,20 @@
 
       document.getElementById('detailDeleteBtn').addEventListener('click', async () => {
         const doc = state.docs.find(d => d.id === state.detailDocId);
-        if (!doc || !sb) return;
+        if (!doc) return;
         try {
           if (doc.file_path) {
             if (isLocalPath(doc.file_path)) await deleteLocalFile(doc.file_path);
-            else await sb.storage.from(BUCKET).remove([doc.file_path]);
+            else if (sb) try { await sb.storage.from(BUCKET).remove([doc.file_path]); } catch (_) {}
           }
-          const { error } = await sb.from('documents').delete().eq('id', doc.id);
-          if (error) throw error;
+          state.docs = state.docs.filter(d => d.id !== doc.id);
+          state.packs = state.packs.map(p => ({ ...p, doc_ids: (p.doc_ids || []).filter(id => id !== doc.id) }));
+          vtSaveLocalVault();
           closeModal('detailModal');
-          await syncFromCloud();
-          showToast('Deleted from cloud vault');
+          renderAll();
+          updateLocalStorageBadge();
+          vtScheduleDriveAutoBackup();
+          showToast('Deleted from device');
         } catch (err) {
           showToast(err.message || 'Delete failed', 'warning');
         }
@@ -4071,9 +4146,11 @@
         grid.querySelectorAll('[data-edit-pack]').forEach(btn => btn.addEventListener('click', () => {
           openPackModal(btn.dataset.editPack);
         }));
-        grid.querySelectorAll('[data-del-pack]').forEach(btn => btn.addEventListener('click', async () => {
-          await sb.from('packs').delete().eq('id', btn.dataset.delPack);
-          await syncFromCloud();
+        grid.querySelectorAll('[data-del-pack]').forEach(btn => btn.addEventListener('click', () => {
+          state.packs = state.packs.filter(p => p.id !== btn.dataset.delPack);
+          vtSaveLocalVault();
+          renderAll();
+          vtScheduleDriveAutoBackup();
           showToast('Pack deleted');
         }));
         refreshIcons();
@@ -4107,17 +4184,19 @@
         submitBtn.disabled = true;
         submitBtn.textContent = wasEditing ? 'Saving...' : 'Creating...';
         try {
-          let error;
           if (state.editingPackId) {
-            ({ error } = await sb.from('packs').update({ name, description, doc_ids: checked }).eq('id', state.editingPackId));
+            const pIdx = state.packs.findIndex(p => p.id === state.editingPackId);
+            if (pIdx !== -1) state.packs[pIdx] = { ...state.packs[pIdx], name, description, doc_ids: checked };
           } else {
-            ({ error } = await sb.from('packs').insert({ user_id: state.user.id, name, description, doc_ids: checked }));
+            const newPId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('pack_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
+            state.packs.unshift({ id: newPId, user_id: state.user ? state.user.id : 'local', created_at: new Date().toISOString(), name, description, doc_ids: checked });
           }
-          if (error) throw error;
+          vtSaveLocalVault();
           e.target.reset();
           closeModal('createPackModal');
-          await syncFromCloud();
-          showToast(wasEditing ? 'Pack updated!' : 'Pack saved to cloud!', 'success');
+          renderAll();
+          vtScheduleDriveAutoBackup();
+          showToast(wasEditing ? 'Pack updated!' : 'Pack saved on device!', 'success');
         } catch (err) {
           showToast(err.message || 'Could not save pack', 'warning');
         } finally {
@@ -4171,8 +4250,10 @@
         list.querySelectorAll('[data-toggle-rem]').forEach(btn => btn.addEventListener('click', async () => {
           const doc = state.docs.find(x => x.id === btn.dataset.toggleRem);
           if (!doc) return;
-          await sb.from('documents').update({ reminder: !doc.reminder }).eq('id', doc.id);
-          await syncFromCloud();
+          doc.reminder = !doc.reminder;
+          vtSaveLocalVault();
+          renderAll();
+          vtScheduleDriveAutoBackup();
         }));
       }
 
@@ -4216,11 +4297,15 @@
         list.querySelectorAll('[data-open-link]').forEach(btn => btn.addEventListener('click', () => openPublicSafeLink(btn.dataset.openLink, '', true)));
         list.querySelectorAll('[data-copy-link]').forEach(btn => btn.addEventListener('click', () => copyText(btn.dataset.copyLink, 'Safe Link')));
         list.querySelectorAll('[data-revoke-link]').forEach(btn => btn.addEventListener('click', async () => {
-          await sb.from('safe_links').update({ revoked: true }).eq('id', btn.dataset.revokeLink);
+          const link = state.links.find(l => l.id === btn.dataset.revokeLink);
+          await vtCleanupSafeLinkFiles(link);
+          await sb.from('safe_links').update({ revoked: true, shared_files: [] }).eq('id', btn.dataset.revokeLink);
           await syncFromCloud();
-          showToast('Link revoked', 'warning');
+          showToast('Link revoked & file removed', 'warning');
         }));
         list.querySelectorAll('[data-del-link]').forEach(btn => btn.addEventListener('click', async () => {
+          const link = state.links.find(l => l.id === btn.dataset.delLink);
+          await vtCleanupSafeLinkFiles(link);
           await sb.from('safe_links').delete().eq('id', btn.dataset.delLink);
           await syncFromCloud();
         }));
@@ -5204,13 +5289,27 @@
         const origLabel = genBtn.textContent;
         genBtn.disabled = true;
         genBtn.textContent = 'Preparing Safe Link...';
+        const shared_files = [];
         try {
           const targetDocs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
-          const localToSync = targetDocs.filter(d => isLocalPath(d.file_path));
-          for (const ld of localToSync) {
-            await promoteLocalDocToCloudForSafeLink(ld);
+          for (let idx = 0; idx < targetDocs.length; idx++) {
+            const d = targetDocs[idx];
+            if (!d.file_path) continue;
+            const blob = await vtLoadDocBlobForExport(d);
+            if (!blob) continue;
+            const isPdf = vtIsPdfDoc(d);
+            const ext = isPdf ? 'pdf' : ((d.file_type && d.file_type.includes('png')) ? 'png' : 'jpg');
+            const contentType = isPdf ? 'application/pdf' : (d.file_type || blob.type || 'image/jpeg');
+            const tmpPath = `${state.user.id}/safelinks/${token}/file-${idx + 1}.${ext}`;
+            const { error: upErr } = await sb.storage.from(BUCKET).upload(tmpPath, blob, { upsert: true, contentType });
+            if (upErr) throw upErr;
+            shared_files.push({
+              path: tmpPath,
+              type: contentType,
+              label: `Document ${idx + 1}`
+            });
           }
-          if (localToSync.length > 0) showToast(`Synced ${localToSync.length} doc(s) for Safe Link`, 'success');
+          if (shared_files.length === 0) throw new Error('Selected document(s) have no file attached.');
         } catch (err) {
           genBtn.disabled = false;
           genBtn.textContent = origLabel;
@@ -5223,8 +5322,9 @@
         const { error } = await sb.from('safe_links').insert({
           user_id: state.user.id,
           token,
-          target_label: state.sendContext.title,
-          doc_ids: state.sendContext.docIds,
+          target_label: labelVal || 'Shared Document',
+          doc_ids: [],
+          shared_files,
           purpose: document.getElementById('toggleWatermark').checked ? document.getElementById('watermarkText').value.trim() : 'Protected Copy',
           pin_hash,
           expires_at,
@@ -6367,10 +6467,27 @@
             state.signedUrls[key] = URL.createObjectURL(blob);
             restored++;
           }
-          if (restored > 0) {
+          let metaRestored = 0;
+          if (Array.isArray(data.docs)) {
+            const seenD = new Set(state.docs.map(d => d.id));
+            const seenP = new Set(state.docs.map(d => d.file_path).filter(Boolean));
+            for (const d of data.docs) {
+              if (!d || seenD.has(d.id) || (d.file_path && seenP.has(d.file_path))) continue;
+              state.docs.push(d); seenD.add(d.id); metaRestored++;
+            }
+          }
+          if (Array.isArray(data.packs)) {
+            const seenPk = new Set(state.packs.map(p => p.id));
+            for (const p of data.packs) {
+              if (!p || seenPk.has(p.id)) continue;
+              state.packs.push(p); seenPk.add(p.id); metaRestored++;
+            }
+          }
+          if (metaRestored > 0) vtSaveLocalVault();
+          if (restored > 0 || metaRestored > 0) {
             if (typeof renderAll === 'function') renderAll();
             if (typeof updateLocalStorageBadge === 'function') updateLocalStorageBadge();
-            showToast(`Auto-restored ${restored} file${restored > 1 ? 's' : ''} from Google Drive!`, 'success');
+            showToast(`Restored ${restored} file${restored > 1 ? 's' : ''} from Google Drive!`, 'success');
           } else if (!silent) {
             showToast('All your local files are already up to date.', 'info');
           }
