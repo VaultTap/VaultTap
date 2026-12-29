@@ -1859,6 +1859,7 @@
         viewerDocId: null,
         viewerZoom: 1,
         redactBoxes: [],
+        redactMap: {},
         pendingFile: null
       };
 
@@ -4478,8 +4479,7 @@
                 state.previewDocIndex = 0;
                 state.previewPdfPage = 1;
                 state.previewPdfPageCount = 1;
-                state.redactBoxes = [];
-                updateRedactControls();
+                vtSyncRedactBoxesToActive();
                 renderSendPackChips();
                 renderSafeLinkDocPicker();
                 drawWatermarkPreview();
@@ -4523,8 +4523,7 @@
             if (state.previewDocIndex >= state.sendContext.docIds.length) state.previewDocIndex = 0;
             state.previewPdfPage = 1;
             state.previewPdfPageCount = 1;
-            state.redactBoxes = [];
-            updateRedactControls();
+            vtSyncRedactBoxesToActive();
             renderSendPackChips();
             renderSafeLinkDocPicker();
             drawWatermarkPreview();
@@ -4581,8 +4580,7 @@
               state.previewDocIndex = parseInt(btn.dataset.previewIdx, 10) || 0;
               state.previewPdfPage = 1;
               state.previewPdfPageCount = 1;
-              state.redactBoxes = [];
-              updateRedactControls();
+              vtSyncRedactBoxesToActive();
               renderSendPackChips();
               drawWatermarkPreview();
             });
@@ -4604,8 +4602,7 @@
           state.previewPdfPage = 1;
           state.previewPdfPageCount = 1;
         }
-        state.redactBoxes = [];
-        updateRedactControls();
+        vtSyncRedactBoxesToActive();
         renderSendPackChips();
         drawWatermarkPreview();
       });
@@ -4621,8 +4618,7 @@
           state.previewPdfPage = 1;
           state.previewPdfPageCount = 1;
         }
-        state.redactBoxes = [];
-        updateRedactControls();
+        vtSyncRedactBoxesToActive();
         renderSendPackChips();
         drawWatermarkPreview();
       });
@@ -4645,8 +4641,8 @@
         state.previewDocIndex = 0;
         state.previewPdfPage = 1;
         state.previewPdfPageCount = 1;
-        state.redactBoxes = [];
-        updateRedactControls();
+        state.redactMap = {};
+        vtSyncRedactBoxesToActive();
         document.getElementById('sendModalTitle').textContent = `Safe Send — ${state.sendContext.title}`;
         const lbl = document.getElementById('safeLinkLabelInput');
         if (lbl) {
@@ -4816,7 +4812,7 @@
               if (canvas.width !== targetW || canvas.height !== targetH) { canvas.width = targetW; canvas.height = targetH; }
               ctx.clearRect(0, 0, targetW, targetH);
               ctx.drawImage(img, 0, 0, targetW, targetH);
-              state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
+              vtDrawRedactionsOnCtx(ctx, canvas.width, canvas.height, state.redactBoxes); drawLiveRedactPreview(ctx);
               if (wmOn) drawWatermarkOnCtx(ctx, targetW, targetH, fullStamp, wmOpacity);
             } else {
               canvas.width = 640; canvas.height = 420;
@@ -4844,7 +4840,7 @@
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(cached.canvas, 0, 0);
-            state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
+            vtDrawRedactionsOnCtx(ctx, canvas.width, canvas.height, state.redactBoxes); drawLiveRedactPreview(ctx);
             if (wmOn) drawWatermarkOnCtx(ctx, canvas.width, canvas.height, fullStamp, wmOpacity);
           } else {
             canvas.width = 760; canvas.height = 460;
@@ -4867,7 +4863,7 @@
           ctx.fillStyle = '#fff'; ctx.font = '700 20px ui-monospace, monospace';
           ctx.fillText(maskOn ? maskString(activeDoc.doc_number || '') : (activeDoc.doc_number || ''), 88, 344);
           ctx.restore();
-          state.redactBoxes.forEach(b => { ctx.fillStyle = '#0f172a'; ctx.fillRect(b.x, b.y, b.w, b.h); }); drawLiveRedactPreview(ctx);
+          vtDrawRedactionsOnCtx(ctx, canvas.width, canvas.height, state.redactBoxes); drawLiveRedactPreview(ctx);
           if (wmOn) drawWatermarkOnCtx(ctx, 760, 420, fullStamp, wmOpacity);
         }
 
@@ -4910,8 +4906,41 @@
         });
         ctx.restore();
       }
+      function vtGetActiveRedactKey() {
+        const ids = (state.sendContext && state.sendContext.docIds) || [];
+        const docId = ids[state.previewDocIndex || 0];
+        if (!docId) return '';
+        const doc = state.docs.find(d => d.id === docId);
+        const page = (doc && vtIsPdfDoc(doc)) ? Math.max(1, state.previewPdfPage || 1) : 1;
+        return `${docId}:${page}`;
+      }
+
+      function vtSyncRedactBoxesToActive() {
+        state.redactMap = state.redactMap || {};
+        const key = vtGetActiveRedactKey();
+        if (!key) {
+          state.redactBoxes = [];
+        } else {
+          if (!Array.isArray(state.redactMap[key])) state.redactMap[key] = [];
+          state.redactBoxes = state.redactMap[key];
+        }
+        updateRedactControls();
+      }
+
+      function vtDrawRedactionsOnCtx(ctx, W, H, boxes) {
+        if (!Array.isArray(boxes) || !boxes.length) return;
+        ctx.fillStyle = '#0f172a';
+        boxes.forEach(b => {
+          const rx = (typeof b.nx === 'number') ? b.nx * W : b.x;
+          const ry = (typeof b.ny === 'number') ? b.ny * H : b.y;
+          const rw = (typeof b.nw === 'number') ? b.nw * W : b.w;
+          const rh = (typeof b.nh === 'number') ? b.nh * H : b.h;
+          ctx.fillRect(rx, ry, rw, rh);
+        });
+      }
+
       function updateRedactControls() {
-        const count = state.redactBoxes.length;
+        const count = (state.redactBoxes || []).length;
         document.getElementById('redactCount').textContent = count;
         document.getElementById('undoRedactBtn').classList.toggle('hidden', count === 0);
         document.getElementById('clearRedactBtn').classList.toggle('hidden', count === 0);
@@ -4974,11 +5003,29 @@
         const w = Math.abs(pt.x - dragStart.x), h = Math.abs(pt.y - dragStart.y);
         dragStart = null;
         dragCurrent = null;
-        if (w > 8 && h > 8) { state.redactBoxes.push({ x, y, w, h }); updateRedactControls(); }
+        if (w > 8 && h > 8) {
+          const cw = Math.max(1, wmCanvas.width), ch = Math.max(1, wmCanvas.height);
+          const key = vtGetActiveRedactKey();
+          state.redactMap = state.redactMap || {};
+          if (key) {
+            if (!Array.isArray(state.redactMap[key])) state.redactMap[key] = [];
+            state.redactMap[key].push({ x, y, w, h, nx: x / cw, ny: y / ch, nw: w / cw, nh: h / ch });
+            state.redactBoxes = state.redactMap[key];
+          } else {
+            state.redactBoxes.push({ x, y, w, h, nx: x / cw, ny: y / ch, nw: w / cw, nh: h / ch });
+          }
+          updateRedactControls();
+        }
         drawWatermarkPreview();
       }
       document.getElementById('undoRedactBtn').addEventListener('click', () => { state.redactBoxes.pop(); updateRedactControls(); drawWatermarkPreview(); });
-      document.getElementById('clearRedactBtn').addEventListener('click', () => { state.redactBoxes = []; updateRedactControls(); drawWatermarkPreview(); });
+      document.getElementById('clearRedactBtn').addEventListener('click', () => {
+        const key = vtGetActiveRedactKey();
+        if (key && state.redactMap) state.redactMap[key] = [];
+        state.redactBoxes = (key && state.redactMap) ? state.redactMap[key] : [];
+        updateRedactControls();
+        drawWatermarkPreview();
+      });
 
       // Export PNG / PDF / Native Share
       async function vtLoadDocBlobForExport(doc) {
@@ -5018,7 +5065,7 @@
         }
       }
 
-      async function vtBlobToJpegBytes(blob) {
+      async function vtBlobToJpegBytes(blob, redactBoxes = []) {
         const objUrl = URL.createObjectURL(blob);
         try {
           const img = await new Promise((resolve, reject) => {
@@ -5042,6 +5089,7 @@
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
+          vtDrawRedactionsOnCtx(ctx, w, h, redactBoxes);
           const dataUrl = c.toDataURL('image/jpeg', 0.88);
           return await fetch(dataUrl).then(r => r.arrayBuffer());
         } finally {
@@ -5083,7 +5131,19 @@
               const bytes = await blob.arrayBuffer();
               const srcPdf = await PDFDocument.load(bytes);
               const pages = await merged.copyPages(srcPdf, srcPdf.getPageIndices());
-              pages.forEach(p => {
+              pages.forEach((p, pIdx) => {
+                const boxes = (state.redactMap && state.redactMap[`${doc.id}:${pIdx + 1}`]) || [];
+                if (boxes.length > 0) {
+                  const { width, height } = p.getSize();
+                  boxes.forEach(b => {
+                    if (typeof b.nx !== 'number') return;
+                    const rx = b.nx * width;
+                    const rw = b.nw * width;
+                    const rh = b.nh * height;
+                    const ry = height - (b.ny + b.nh) * height;
+                    p.drawRectangle({ x: rx, y: ry, width: rw, height: rh, color: rgb(0.06, 0.09, 0.16) });
+                  });
+                }
                 if (wmOn) vtStampPdfPage(p, font, fullStamp, wmOpacity, rgb, degrees);
                 merged.addPage(p);
               });
@@ -5093,7 +5153,8 @@
 
           if (blob && !isPdf) {
             try {
-              const jpgBytes = await vtBlobToJpegBytes(blob);
+              const imgRedacts = (state.redactMap && state.redactMap[`${doc.id}:1`]) || [];
+              const jpgBytes = await vtBlobToJpegBytes(blob, imgRedacts);
               const jpgImg = await merged.embedJpg(jpgBytes);
               const landscape = jpgImg.width > jpgImg.height;
               const pageW = landscape ? A4_H : A4_W;
