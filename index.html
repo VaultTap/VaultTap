@@ -1789,7 +1789,7 @@
         return doc;
       }
       if (window.pdfjsLib) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; }
-      const PUBLIC_LINK_BASE = (location.protocol === 'https:' && !location.hostname.includes('localhost')) ? (location.origin + location.pathname) : 'https://vaulttap.vercel.app/';
+      const PUBLIC_LINK_BASE = 'https://vaulttap.in/';
       async function hashPin(pin) {
         const str = 'vt-link-v1:' + String(pin);
         if (window.crypto && window.crypto.subtle) {
