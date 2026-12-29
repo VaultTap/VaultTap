@@ -1869,6 +1869,26 @@
         }[s]));
       }
 
+      function vtSafeUrl(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (s.startsWith('blob:') || s.startsWith('./') || s.startsWith('/')) return s;
+        try {
+          const u = new URL(s, location.origin);
+          if (u.protocol === 'https:' || u.protocol === 'http:') return u.href;
+        } catch (_) {}
+        return '';
+      }
+
+      function vtSecureToken() {
+        if (window.crypto && window.crypto.getRandomValues) {
+          const bytes = new Uint8Array(16);
+          window.crypto.getRandomValues(bytes);
+          return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        }
+        return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+      }
+
       function showToast(message, type = 'dark') {
         const container = document.getElementById('toastContainer');
         const el = document.createElement('div');
@@ -2352,10 +2372,14 @@
 
       document.getElementById('signOutBtn').addEventListener('click', async () => {
         if (sb) await sb.auth.signOut();
+        if (typeof vtClearDriveToken === 'function') vtClearDriveToken();
+        try { localStorage.removeItem('vt_gdrive_pending_rt'); } catch (_) {}
         state.docs = [];
         state.packs = [];
         state.links = [];
         state.signedUrls = {};
+        state.redactMap = {};
+        state.redactBoxes = [];
         closeModal('accountModal');
         showAuthScreen();
         showToast('Signed out');
@@ -5045,7 +5069,7 @@
         }
         if (!url) return null;
         const res = await fetch(url);
-        if (!res.ok) { try { console.warn('gdrive-token error:', res.status, await res.text()); } catch (_) {} return null; }
+        if (!res.ok) { try { console.warn('Document download error:', res.status); } catch (_) {} return null; }
         return await res.blob();
       }
 
@@ -5130,23 +5154,46 @@
             try {
               const bytes = await blob.arrayBuffer();
               const srcPdf = await PDFDocument.load(bytes);
-              const pages = await merged.copyPages(srcPdf, srcPdf.getPageIndices());
-              pages.forEach((p, pIdx) => {
-                const boxes = (state.redactMap && state.redactMap[`${doc.id}:${pIdx + 1}`]) || [];
-                if (boxes.length > 0) {
-                  const { width, height } = p.getSize();
-                  boxes.forEach(b => {
-                    if (typeof b.nx !== 'number') return;
-                    const rx = b.nx * width;
-                    const rw = b.nw * width;
-                    const rh = b.nh * height;
-                    const ry = height - (b.ny + b.nh) * height;
-                    p.drawRectangle({ x: rx, y: ry, width: rw, height: rh, color: rgb(0.06, 0.09, 0.16) });
-                  });
-                }
-                if (wmOn) vtStampPdfPage(p, font, fullStamp, wmOpacity, rgb, degrees);
-                merged.addPage(p);
+              const pageIndices = srcPdf.getPageIndices();
+              const hasAnyRedaction = pageIndices.some((_, idx) => {
+                const b = state.redactMap && state.redactMap[`${doc.id}:${idx + 1}`];
+                return Array.isArray(b) && b.length > 0;
               });
+              let pdfJsDoc = null;
+              if (hasAnyRedaction && window.pdfjsLib) {
+                try {
+                  pdfJsDoc = await window.pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+                } catch (_) { pdfJsDoc = null; }
+              }
+              const pages = await merged.copyPages(srcPdf, pageIndices);
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const p = pages[pIdx];
+                const boxes = (state.redactMap && state.redactMap[`${doc.id}:${pIdx + 1}`]) || [];
+                if (boxes.length > 0 && pdfJsDoc) {
+                  // Flatten redacted page to raster JPEG so underlying text/images cannot be extracted
+                  const rPage = await pdfJsDoc.getPage(pIdx + 1);
+                  const baseVp = rPage.getViewport({ scale: 1 });
+                  const targetScale = Math.min(2.0, 1400 / Math.max(1, baseVp.width));
+                  const vp = rPage.getViewport({ scale: targetScale });
+                  const off = document.createElement('canvas');
+                  off.width = Math.round(vp.width);
+                  off.height = Math.round(vp.height);
+                  const offCtx = off.getContext('2d');
+                  offCtx.fillStyle = '#ffffff';
+                  offCtx.fillRect(0, 0, off.width, off.height);
+                  await rPage.render({ canvasContext: offCtx, viewport: vp }).promise;
+                  vtDrawRedactionsOnCtx(offCtx, off.width, off.height, boxes);
+                  const flatBytes = await fetch(off.toDataURL('image/jpeg', 0.88)).then(r => r.arrayBuffer());
+                  const flatImg = await merged.embedJpg(flatBytes);
+                  const { width, height } = p.getSize();
+                  const flatPage = merged.addPage([width, height]);
+                  flatPage.drawImage(flatImg, { x: 0, y: 0, width, height });
+                  if (wmOn) vtStampPdfPage(flatPage, font, fullStamp, wmOpacity, rgb, degrees);
+                } else {
+                  if (wmOn) vtStampPdfPage(p, font, fullStamp, wmOpacity, rgb, degrees);
+                  merged.addPage(p);
+                }
+              }
               continue;
             } catch (_) {}
           }
@@ -5400,30 +5447,132 @@
         if (!state.sendContext.docIds || state.sendContext.docIds.length === 0) return showToast('Select at least 1 document', 'warning');
         const labelVal = document.getElementById('safeLinkLabelInput') ? document.getElementById('safeLinkLabelInput').value.trim() : '';
         if (labelVal) state.sendContext.title = labelVal;
-        const token = Math.random().toString(36).slice(2, 7) + '-' + Math.random().toString(36).slice(2, 7);
+        const token = vtSecureToken();
         const expChoice = document.getElementById('linkExpirySelect').value;
         const usePin = document.getElementById('toggleLinkPin').checked;
         const rawPin = document.getElementById('linkPinInput').value.replace(/\D/g, '').slice(0, 4);
         if (usePin && rawPin.length !== 4) return showToast('Enter a 4-digit PIN', 'warning');
         const pin_hash = usePin ? await hashPin(rawPin) : null;
+        const wmOn = document.getElementById('toggleWatermark').checked;
+        const wmTextRaw = document.getElementById('watermarkText').value.trim() || 'Authorized Copy Only';
+        const includeDate = document.getElementById('toggleDateStamp').checked;
+        const wmOpacity = (parseInt(document.getElementById('watermarkOpacity').value, 10) || 30) / 100;
+        const fullStamp = includeDate ? `${wmTextRaw.toUpperCase()}  •  ${TODAY_LABEL.toUpperCase()}` : wmTextRaw.toUpperCase();
         const genBtn = document.getElementById('generateLinkBtn');
         const origLabel = genBtn.textContent;
         genBtn.disabled = true;
-        genBtn.textContent = 'Preparing Safe Link...';
+        genBtn.textContent = 'Protecting & Preparing...';
         const shared_files = [];
+        const uploadedPaths = [];
         try {
           const targetDocs = state.sendContext.docIds.map(id => state.docs.find(d => d.id === id)).filter(Boolean);
+          const { PDFDocument, rgb, degrees, StandardFonts } = window.PDFLib || {};
           for (let idx = 0; idx < targetDocs.length; idx++) {
             const d = targetDocs[idx];
             if (!d.file_path) continue;
-            const blob = await vtLoadDocBlobForExport(d);
-            if (!blob) continue;
+            const rawBlob = await vtLoadDocBlobForExport(d);
+            if (!rawBlob) continue;
             const isPdf = vtIsPdfDoc(d);
-            const ext = isPdf ? 'pdf' : ((d.file_type && d.file_type.includes('png')) ? 'png' : 'jpg');
-            const contentType = isPdf ? 'application/pdf' : (d.file_type || blob.type || 'image/jpeg');
+            let outBlob = rawBlob;
+            let ext = isPdf ? 'pdf' : 'jpg';
+            let contentType = isPdf ? 'application/pdf' : 'image/jpeg';
+
+            if (isPdf && PDFDocument) {
+              // Burn redactions (rasterized/flattened) and purpose watermark directly into outgoing PDF
+              const bytes = await rawBlob.arrayBuffer();
+              const srcPdf = await PDFDocument.load(bytes);
+              const outPdf = await PDFDocument.create();
+              const font = await outPdf.embedFont(StandardFonts.HelveticaBold);
+              const pageIndices = srcPdf.getPageIndices();
+              const hasAnyRedaction = pageIndices.some((_, pI) => {
+                const b = state.redactMap && state.redactMap[`${d.id}:${pI + 1}`];
+                return Array.isArray(b) && b.length > 0;
+              });
+              let pdfJsDoc = null;
+              if ((hasAnyRedaction || wmOn) && window.pdfjsLib) {
+                try { pdfJsDoc = await window.pdfjsLib.getDocument({ data: bytes.slice(0) }).promise; } catch (_) { pdfJsDoc = null; }
+              }
+              const pages = await outPdf.copyPages(srcPdf, pageIndices);
+              for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const p = pages[pIdx];
+                const boxes = (state.redactMap && state.redactMap[`${d.id}:${pIdx + 1}`]) || [];
+                if (boxes.length > 0 && pdfJsDoc) {
+                  const rPage = await pdfJsDoc.getPage(pIdx + 1);
+                  const baseVp = rPage.getViewport({ scale: 1 });
+                  const targetScale = Math.min(2.0, 1400 / Math.max(1, baseVp.width));
+                  const vp = rPage.getViewport({ scale: targetScale });
+                  const off = document.createElement('canvas');
+                  off.width = Math.round(vp.width);
+                  off.height = Math.round(vp.height);
+                  const offCtx = off.getContext('2d');
+                  offCtx.fillStyle = '#ffffff';
+                  offCtx.fillRect(0, 0, off.width, off.height);
+                  await rPage.render({ canvasContext: offCtx, viewport: vp }).promise;
+                  vtDrawRedactionsOnCtx(offCtx, off.width, off.height, boxes);
+                  const flatBytes = await fetch(off.toDataURL('image/jpeg', 0.88)).then(r => r.arrayBuffer());
+                  const flatImg = await outPdf.embedJpg(flatBytes);
+                  const { width, height } = p.getSize();
+                  const flatPage = outPdf.addPage([width, height]);
+                  flatPage.drawImage(flatImg, { x: 0, y: 0, width, height });
+                  if (wmOn) vtStampPdfPage(flatPage, font, fullStamp, wmOpacity, rgb, degrees);
+                } else {
+                  if (wmOn) vtStampPdfPage(p, font, fullStamp, wmOpacity, rgb, degrees);
+                  outPdf.addPage(p);
+                }
+              }
+              const outBytes = await outPdf.save();
+              outBlob = new Blob([outBytes], { type: 'application/pdf' });
+            } else if (!isPdf) {
+              // Burn redactions and purpose watermark permanently into outgoing JPEG image
+              const imgObjUrl = URL.createObjectURL(rawBlob);
+              try {
+                const img = await new Promise((resolve, reject) => {
+                  const im = new Image();
+                  im.onload = () => resolve(im);
+                  im.onerror = () => reject(new Error('Image decode failed'));
+                  im.src = imgObjUrl;
+                });
+                const maxDim = 1654;
+                let w = img.naturalWidth || img.width;
+                let h = img.naturalHeight || img.height;
+                if (w > maxDim || h > maxDim) {
+                  const scale = maxDim / Math.max(w, h);
+                  w = Math.round(w * scale);
+                  h = Math.round(h * scale);
+                }
+                const c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, w, h);
+                ctx.drawImage(img, 0, 0, w, h);
+                const imgRedacts = (state.redactMap && state.redactMap[`${d.id}:1`]) || [];
+                vtDrawRedactionsOnCtx(ctx, w, h, imgRedacts);
+                if (wmOn) {
+                  ctx.save();
+                  ctx.translate(w / 2, h / 2);
+                  ctx.rotate(-24 * Math.PI / 180);
+                  ctx.globalAlpha = Math.max(0.15, Math.min(0.6, wmOpacity));
+                  ctx.fillStyle = '#dc2626';
+                  const fSize = Math.max(18, Math.round(Math.min(w, h) * 0.042));
+                  ctx.font = `800 ${fSize}px Inter, system-ui, sans-serif`;
+                  ctx.textAlign = 'center';
+                  const stepY = Math.max(84, Math.round(h * 0.2));
+                  for (let y = -h; y <= h; y += stepY) {
+                    ctx.fillText(`${fullStamp}   •   ${fullStamp}`, 0, y);
+                  }
+                  ctx.restore();
+                }
+                outBlob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.88));
+              } finally {
+                URL.revokeObjectURL(imgObjUrl);
+              }
+            }
+
             const tmpPath = `${state.user.id}/safelinks/${token}/file-${idx + 1}.${ext}`;
-            const { error: upErr } = await sb.storage.from(BUCKET).upload(tmpPath, blob, { upsert: true, contentType });
+            const { error: upErr } = await sb.storage.from(BUCKET).upload(tmpPath, outBlob, { upsert: true, contentType });
             if (upErr) throw upErr;
+            uploadedPaths.push(tmpPath);
             shared_files.push({
               path: tmpPath,
               type: contentType,
@@ -5432,6 +5581,9 @@
           }
           if (shared_files.length === 0) throw new Error('Selected document(s) have no file attached.');
         } catch (err) {
+          if (uploadedPaths.length > 0) {
+            try { await sb.storage.from(BUCKET).remove(uploadedPaths); } catch (_) {}
+          }
           genBtn.disabled = false;
           genBtn.textContent = origLabel;
           return showToast(err.message || 'Could not prepare Safe Link', 'warning');
@@ -5446,12 +5598,17 @@
           target_label: labelVal || 'Shared Document',
           doc_ids: [],
           shared_files,
-          purpose: document.getElementById('toggleWatermark').checked ? document.getElementById('watermarkText').value.trim() : 'Protected Copy',
+          purpose: wmOn ? wmTextRaw : 'Protected Copy',
           pin_hash,
           expires_at,
           one_time: expChoice === 'One-Time View'
         });
-        if (error) return showToast(error.message, 'warning');
+        if (error) {
+          if (uploadedPaths.length > 0) {
+            try { await sb.storage.from(BUCKET).remove(uploadedPaths); } catch (_) {}
+          }
+          return showToast(error.message, 'warning');
+        }
         const url = `${PUBLIC_LINK_BASE}?s=${token}`;
         copyText(url, usePin ? `Safe Link (PIN: ${rawPin})` : 'Safe Link');
         closeModal('sendModal');
@@ -5469,9 +5626,10 @@
 
       // Shared PDF multi-page inline renderer (works cleanly on Android APK WebView & mobile browsers)
       async function renderPdfPagesInto(container, urlOrDoc, watermarkStamp = '') {
-        const fallbackUrl = (typeof urlOrDoc === 'string') ? urlOrDoc : (urlOrDoc && urlOrDoc.file_path ? (state.signedUrls[urlOrDoc.file_path] || '') : '');
+        const rawFallbackUrl = (typeof urlOrDoc === 'string') ? urlOrDoc : (urlOrDoc && urlOrDoc.file_path ? (state.signedUrls[urlOrDoc.file_path] || '') : '');
+        const fallbackUrl = vtSafeUrl(rawFallbackUrl);
         if (!window.pdfjsLib) {
-          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-slate-300">Inline PDF preview library unavailable.</p>${fallbackUrl ? `<a href="${fallbackUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open PDF</a>` : ''}</div>`;
+          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-slate-300">Inline PDF preview library unavailable.</p>${fallbackUrl ? `<a href="${escapeHtml(fallbackUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open PDF</a>` : ''}</div>`;
           return;
         }
         try {
@@ -5496,7 +5654,13 @@
             if (watermarkStamp) {
               const overlay = document.createElement('div');
               overlay.className = 'pointer-events-none absolute inset-0 flex flex-col justify-around overflow-hidden opacity-35 -rotate-12 scale-125';
-              overlay.innerHTML = `<div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${watermarkStamp} &bull; ${watermarkStamp}</div>`.repeat(3);
+              const safeStamp = String(watermarkStamp);
+              for (let row = 0; row < 3; row++) {
+                const line = document.createElement('div');
+                line.className = 'text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap';
+                line.textContent = `${safeStamp} • ${safeStamp}`;
+                overlay.appendChild(line);
+              }
               wrap.appendChild(overlay);
             }
             const pageBadge = document.createElement('span');
@@ -5510,7 +5674,7 @@
             await page.render({ canvasContext: rCtx, viewport: vp }).promise;
           }
         } catch (err) {
-          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-red-300">Could not render PDF inline.</p>${fallbackUrl ? `<a href="${fallbackUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Externally</a>` : ''}</div>`;
+          container.innerHTML = `<div class="w-full max-w-md bg-white/5 border border-white/10 rounded-2xl p-5 text-center space-y-3"><p class="text-xs text-red-300">Could not render PDF inline.</p>${fallbackUrl ? `<a href="${escapeHtml(fallbackUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Open Externally</a>` : ''}</div>`;
         }
       }
 
@@ -5960,20 +6124,22 @@
           if (!res.ok || data.error) throw new Error(data.error || 'This link is expired, revoked, or invalid.');
 
           titleEl.textContent = data.target_label || 'Shared Document';
-          const stamp = escapeHtml((data.purpose || 'VIEW ONLY COPY').toUpperCase());
+          const rawStamp = String(data.purpose || 'VIEW ONLY COPY').toUpperCase();
+          const stamp = escapeHtml(rawStamp);
           const docsHtml = (data.docs || []).map(d => {
+            const safeDocUrl = escapeHtml(vtSafeUrl(d.url));
             if (vtIsPdfDoc(d)) {
               return `
                 <div class="w-full max-w-3xl shrink-0 space-y-2">
                   <p class="font-bold text-sm text-center text-white/90">${escapeHtml(d.title)}</p>
-                  <div class="pv-pdf-mount w-full flex flex-col items-center gap-4" data-pdf-url="${d.url}" data-pdf-stamp="${stamp}">
+                  <div class="pv-pdf-mount w-full flex flex-col items-center gap-4" data-pdf-url="${safeDocUrl}">
                     <div class="py-8 text-xs text-slate-400">Loading PDF preview...</div>
                   </div>
                 </div>`;
             }
             return `
               <div class="relative w-full max-w-2xl shrink-0 rounded-2xl overflow-hidden border border-white/10 bg-slate-900 select-none" oncontextmenu="return false">
-                <img src="${d.url}" alt="${escapeHtml(d.title)}" class="w-full h-auto block pointer-events-none" />
+                <img src="${safeDocUrl}" alt="${escapeHtml(d.title)}" class="w-full h-auto block pointer-events-none" />
                 <div class="pointer-events-none absolute inset-0 flex flex-col justify-around overflow-hidden opacity-35 -rotate-12 scale-125">
                   <div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${stamp} &bull; ${stamp}</div>
                   <div class="text-red-500 font-extrabold text-lg sm:text-2xl tracking-wider text-center whitespace-nowrap">${stamp} &bull; ${stamp}</div>
@@ -5990,7 +6156,7 @@
             ${docsHtml || '<p class="text-sm text-slate-400">No files attached to this link.</p>'}
           `;
           body.querySelectorAll('.pv-pdf-mount').forEach(el => {
-            renderPdfPagesInto(el, el.dataset.pdfUrl, el.dataset.pdfStamp);
+            renderPdfPagesInto(el, vtSafeUrl(el.dataset.pdfUrl), rawStamp);
           });
         } catch (err) {
           body.innerHTML = `
