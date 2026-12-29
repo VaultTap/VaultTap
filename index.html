@@ -507,6 +507,66 @@
       .vt-splash-glow, .vt-splash-bar::after { animation: none; }
     }
   </style>
+
+  <!-- VaultTap v51 Liquid Glass (Bottom Tabs Only) -->
+  <style id="vtLiquidGlassDockV51">
+    /* Floating Mobile Dock & Desktop Nav — soft Liquid Glass */
+    html[data-theme="dark"] #mobileDock,
+    html[data-theme="dark"] #desktopNav {
+      background: linear-gradient(180deg, rgba(22, 34, 56, 0.60), rgba(10, 16, 28, 0.48)) !important;
+      backdrop-filter: blur(14px) saturate(150%) !important;
+      -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.22) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+        0 20px 44px rgba(0, 0, 0, 0.48) !important;
+      overflow: hidden !important;
+    }
+
+    html[data-theme="light"] #mobileDock,
+    html[data-theme="light"] #desktopNav {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.56)) !important;
+      backdrop-filter: blur(14px) saturate(150%) !important;
+      -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.92) !important;
+      box-shadow:
+        inset 0 1px 0 #ffffff,
+        0 16px 36px rgba(15, 23, 42, 0.14) !important;
+      overflow: hidden !important;
+    }
+
+    /* Active nav capsule — crisp emerald glass pill (no bleed) */
+    html[data-theme="dark"] .nav-pill {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.42), rgba(5, 150, 105, 0.28)) !important;
+      border: 1px solid rgba(110, 231, 183, 0.62) !important;
+      border-radius: 13px !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        inset 0 -1px 0 rgba(5, 150, 105, 0.35) !important;
+      overflow: hidden !important;
+    }
+
+    html[data-theme="light"] .nav-pill {
+      background: linear-gradient(180deg, #10b981, #059669) !important;
+      border: 1px solid rgba(255, 255, 255, 0.55) !important;
+      border-radius: 13px !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        0 2px 8px rgba(16, 185, 129, 0.28) !important;
+      overflow: hidden !important;
+    }
+
+    html[data-theme="dark"] #mobileDock .nav-tab.text-slate-900,
+    html[data-theme="dark"] #mobileDock .nav-tab.font-semibold {
+      color: #ecfdf5 !important;
+    }
+
+    html[data-theme="light"] #mobileDock .nav-tab.text-slate-900,
+    html[data-theme="light"] #desktopNav .nav-tab.text-slate-900 {
+      color: #052e16 !important;
+    }
+  </style>
 </head>
 <body class="min-h-[100dvh] flex flex-col">
   <div id="vt-splash" role="status" aria-label="Loading VaultTap">
