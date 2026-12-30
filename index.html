@@ -1100,11 +1100,17 @@
         <div class="rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-3 text-center space-y-2.5">
           <input id="newDocFileInput" type="file" accept="image/*,application/pdf" class="hidden" />
           <div id="uploadEmptyState" class="space-y-2">
-            <button type="button" id="triggerFileUploadBtn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
-              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-              <span>Choose JPG / PNG / PDF</span>
-            </button>
-            <p id="uploadFileStatus" class="text-[11px] text-slate-500">Optional — upload a real file or save card metadata only.</p>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" id="openDocScannerBtn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition">
+                <i data-lucide="scan" class="w-3.5 h-3.5"></i>
+                <span>Scan Document</span>
+              </button>
+              <button type="button" id="triggerFileUploadBtn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>Choose File</span>
+              </button>
+            </div>
+            <p id="uploadFileStatus" class="text-[11px] text-slate-500">Scan with auto edge detection &amp; perspective crop, or upload JPG / PNG / PDF.</p>
           </div>
           <div id="uploadPreviewWrap" class="hidden text-left space-y-2.5">
             <div class="relative rounded-xl overflow-hidden bg-slate-900/90 border border-slate-200/80 flex items-center justify-center max-h-56">
@@ -1117,14 +1123,18 @@
               <span id="uploadPreviewMetaPill" class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-slate-950/80 text-white text-[10px] font-mono backdrop-blur-sm"></span>
             </div>
             <p id="uploadPreviewName" class="text-[11px] font-semibold text-slate-700 truncate px-0.5"></p>
-            <div class="flex gap-2">
-              <button type="button" id="openImageEditorBtn" class="hidden flex-1 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold items-center justify-center gap-1.5 transition">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="openSmartCropBtn" class="hidden flex-1 min-w-[110px] h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold items-center justify-center gap-1.5 transition">
+                <i data-lucide="scan" class="w-3.5 h-3.5"></i>
+                <span>Smart Crop</span>
+              </button>
+              <button type="button" id="openImageEditorBtn" class="hidden flex-1 min-w-[105px] h-9 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold items-center justify-center gap-1.5 transition">
                 <i data-lucide="crop" class="w-3.5 h-3.5"></i>
                 <span>Crop &amp; Edit</span>
               </button>
-              <button type="button" id="changeFileBtn" class="flex-1 h-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
+              <button type="button" id="changeFileBtn" class="flex-1 min-w-[95px] h-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                <span>Change File</span>
+                <span>Change</span>
               </button>
             </div>
             <div class="flex items-center justify-between gap-2 pt-0.5">
@@ -1246,6 +1256,109 @@
           <div class="flex justify-between"><span>Contrast</span><span id="ieContrastVal" class="font-mono text-emerald-400">100%</span></div>
           <input id="ieContrastRange" type="range" min="60" max="180" value="100" class="w-full accent-emerald-400" />
         </label>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Auto Document Scanner & 4-Corner Perspective Crop Modal (v55) -->
+  <div id="vtDocScannerModal" class="hidden fixed inset-0 z-[75] flex flex-col bg-[#05080f] text-slate-100 select-none overflow-hidden" style="padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);">
+    <input id="vtScanFallbackInput" type="file" accept="image/*" class="hidden" />
+    <!-- Top bar -->
+    <div class="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between bg-[#090f1a]/95 backdrop-blur-md shrink-0">
+      <button type="button" id="vtScanCancelBtn" class="px-3 h-8 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 transition">Close</button>
+      <div class="text-center px-2">
+        <h3 id="vtScanTitle" class="text-sm font-bold text-white leading-tight">Document Scanner</h3>
+        <p id="vtScanSubtitle" class="text-[10px] text-emerald-400 font-medium">Align document inside frame</p>
+      </div>
+      <button type="button" id="vtScanAutoSnapBtn" class="px-2.5 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-bold text-emerald-300 transition whitespace-nowrap">
+        Auto: ON
+      </button>
+    </div>
+
+    <!-- Stage 1: Live Camera View -->
+    <div id="vtScanLiveStage" class="relative flex-1 min-h-0 flex flex-col bg-black overflow-hidden">
+      <div class="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+        <video id="vtScanVideo" autoplay playsinline muted class="w-full h-full object-contain"></video>
+        <canvas id="vtScanOverlayCanvas" class="pointer-events-none absolute inset-0 w-full h-full"></canvas>
+        <!-- Status chip -->
+        <div id="vtScanLiveHint" class="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-[11px] font-semibold text-white backdrop-blur-md whitespace-nowrap">
+          Point at a document or ID card
+        </div>
+        <!-- Camera error fallback -->
+        <div id="vtScanCamError" class="hidden absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#070b12]/95 space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <i data-lucide="camera-off" class="w-6 h-6"></i>
+          </div>
+          <p id="vtScanCamErrorText" class="text-sm font-semibold text-white">Camera unavailable</p>
+          <p class="text-xs text-slate-400 max-w-xs">Pick a photo from your gallery to auto-detect its edges and flatten the perspective.</p>
+          <button type="button" id="vtScanErrorPickBtn" class="px-4 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
+            Choose Photo to Crop
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Camera Controls -->
+      <div class="px-6 py-4 bg-[#090f1a]/95 border-t border-white/10 flex items-center justify-between gap-4 shrink-0">
+        <button type="button" id="vtScanGalleryBtn" class="w-11 h-11 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-slate-200 transition" title="Pick photo">
+          <i data-lucide="image" class="w-5 h-5"></i>
+        </button>
+
+        <button type="button" id="vtScanShutterBtn" class="relative w-18 h-18 rounded-full flex items-center justify-center active:scale-95 transition" style="width:72px;height:72px;" aria-label="Capture document">
+          <svg viewBox="0 0 80 80" class="absolute inset-0 w-full h-full -rotate-90">
+            <circle cx="40" cy="40" r="35" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4"></circle>
+            <circle id="vtScanProgressRing" cx="40" cy="40" r="35" fill="none" stroke="#10b981" stroke-width="4" stroke-linecap="round" stroke-dasharray="219.91" stroke-dashoffset="219.91"></circle>
+          </svg>
+          <span class="w-14 h-14 rounded-full bg-white hover:bg-emerald-50 shadow-lg block"></span>
+        </button>
+
+        <button type="button" id="vtScanTorchBtn" class="w-11 h-11 rounded-2xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-slate-400 transition disabled:opacity-40" title="Flash / Torch" disabled>
+          <i data-lucide="zap" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Stage 2: 4-Corner Perspective Adjust & Filter Stage -->
+    <div id="vtScanAdjustStage" class="hidden flex-1 min-h-0 flex flex-col bg-[#05080f] overflow-hidden">
+      <div id="vtScanCanvasWrap" class="relative flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden touch-none">
+        <canvas id="vtScanAdjustCanvas" class="max-w-full max-h-full block rounded-lg shadow-2xl touch-none"></canvas>
+        <!-- Magnifier loupe while dragging a corner -->
+        <canvas id="vtScanLoupeCanvas" width="112" height="112" class="hidden pointer-events-none absolute top-3 left-3 w-24 h-24 rounded-full border-2 border-emerald-400 shadow-2xl bg-black z-10"></canvas>
+      </div>
+
+      <!-- Adjust Toolbar -->
+      <div class="px-3.5 py-3 bg-[#090f1a] border-t border-white/10 space-y-2.5 shrink-0">
+        <!-- Utility Row -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="vtScanRetakeBtn" class="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              <span>Retake</span>
+            </button>
+            <button type="button" id="vtScanAutoDetectBtn" class="h-8 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1 transition">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>Auto Detect</span>
+            </button>
+            <button type="button" id="vtScanRotateBtn" class="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 transition">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              <span>Rotate</span>
+            </button>
+          </div>
+          <button type="button" id="vtScanResetQuadBtn" class="h-8 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] font-medium text-slate-300 transition">Full</button>
+        </div>
+
+        <!-- Filter & Apply Row -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 bg-white/5 p-1 rounded-xl">
+            <button type="button" data-vt-scan-filter="original" class="vt-scan-flt h-8 px-2.5 rounded-lg text-[11px] font-semibold transition bg-white/15 text-white">Original</button>
+            <button type="button" data-vt-scan-filter="magic" class="vt-scan-flt h-8 px-2.5 rounded-lg text-[11px] font-semibold transition text-slate-300 hover:text-white">Magic</button>
+            <button type="button" data-vt-scan-filter="bw" class="vt-scan-flt h-8 px-2.5 rounded-lg text-[11px] font-semibold transition text-slate-300 hover:text-white">B&amp;W</button>
+          </div>
+          <button type="button" id="vtScanApplyBtn" class="h-10 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition shrink-0">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span>Use Scan</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -3115,6 +3228,11 @@
         const editBtn = document.getElementById('openImageEditorBtn');
         editBtn.classList.add('hidden');
         editBtn.classList.remove('inline-flex');
+        const smartBtn = document.getElementById('openSmartCropBtn');
+        if (smartBtn) {
+          smartBtn.classList.add('hidden');
+          smartBtn.classList.remove('inline-flex');
+        }
       }
 
       function renderPendingPreview(file) {
@@ -3148,10 +3266,14 @@
           pdfBadge.classList.add('hidden');
           editBtn.classList.remove('hidden');
           editBtn.classList.add('inline-flex');
+          const smartBtnShow = document.getElementById('openSmartCropBtn');
+          if (smartBtnShow) { smartBtnShow.classList.remove('hidden'); smartBtnShow.classList.add('inline-flex'); }
         } else {
           imgEl.classList.add('hidden');
           editBtn.classList.add('hidden');
           editBtn.classList.remove('inline-flex');
+          const smartBtnHide = document.getElementById('openSmartCropBtn');
+          if (smartBtnHide) { smartBtnHide.classList.add('hidden'); smartBtnHide.classList.remove('inline-flex'); }
           const pdfCanvas = document.getElementById('uploadPreviewPdfCanvas');
           if (pdfCanvas) pdfCanvas.classList.add('hidden');
           pdfBadge.classList.remove('hidden');
@@ -3979,6 +4101,25 @@
       document.getElementById('openImageEditorBtn').addEventListener('click', () => {
         if (state.pendingFile) openImageEditorForFile(state.pendingFile);
       });
+
+      window.vtScannerBridge = {
+        getPendingFile: () => state.pendingFile || null,
+        setScannedFile: (f, opts = {}) => {
+          if (!f) return;
+          state.pendingFile = f;
+          vtClearAutofillHighlights();
+          renderPendingPreview(f);
+          if (!document.getElementById('newDocTitle').value.trim()) {
+            document.getElementById('newDocTitle').value = 'Scanned Document';
+          }
+          if (opts.runOcr !== false && !state.editingDocId) {
+            try { vtRunAutoFillForFile(f, { forceOverwrite: false }); } catch (_) {}
+          }
+          showToast(opts.toast || 'Document scanned & flattened!', 'success');
+        },
+        showToast: (msg, type) => showToast(msg, type),
+        refreshIcons: () => refreshIcons()
+      };
 
       document.getElementById('newDocFileInput').addEventListener('change', (e) => {
         const f = e.target.files && e.target.files[0];
@@ -7055,5 +7196,1159 @@
       }, { passive: true });
     })();
   </script>
+
+  <script id="vtDocScannerScriptV55">
+    (function () {
+      const modal = document.getElementById('vtDocScannerModal');
+      if (!modal) return;
+
+      const elLiveStage = document.getElementById('vtScanLiveStage');
+      const elAdjustStage = document.getElementById('vtScanAdjustStage');
+      const elVideo = document.getElementById('vtScanVideo');
+      const elOverlay = document.getElementById('vtScanOverlayCanvas');
+      const elLiveHint = document.getElementById('vtScanLiveHint');
+      const elCamError = document.getElementById('vtScanCamError');
+      const elCamErrorText = document.getElementById('vtScanCamErrorText');
+      const elProgressRing = document.getElementById('vtScanProgressRing');
+      const elTitle = document.getElementById('vtScanTitle');
+      const elSubtitle = document.getElementById('vtScanSubtitle');
+      const elAutoSnapBtn = document.getElementById('vtScanAutoSnapBtn');
+      const elTorchBtn = document.getElementById('vtScanTorchBtn');
+      const elFallbackInput = document.getElementById('vtScanFallbackInput');
+
+      const elAdjustWrap = document.getElementById('vtScanCanvasWrap');
+      const elAdjustCanvas = document.getElementById('vtScanAdjustCanvas');
+      const elLoupeCanvas = document.getElementById('vtScanLoupeCanvas');
+
+      const RING_CIRC = 2 * Math.PI * 35;
+
+      const sc = {
+        mode: 'closed', // 'live' | 'adjust' | 'closed'
+        stream: null,
+        torchOn: false,
+        canTorch: false,
+        autoSnap: true,
+        detectTimer: null,
+        smoothQuad: null,
+        lastLiveQuad: null,
+        steadyMs: 0,
+        lastTick: 0,
+        // Adjust stage
+        srcCanvas: null, // full-res rotated canvas
+        corners: null,   // [{x,y} x4] normalized 0..1 on srcCanvas (TL, TR, BR, BL)
+        draggingIdx: -1,
+        filter: 'magic',
+        openedFromUpload: false,
+        drawBox: { x: 0, y: 0, w: 1, h: 1 } // drawn image rect inside elAdjustCanvas
+      };
+
+      // ---- Fast Offline Document Edge & Quad Detection ----
+      const procCanvas = document.createElement('canvas');
+      const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+
+      function clamp(v, min, max) { return v < min ? min : (v > max ? max : v); }
+
+      function polyArea(pts) {
+        let a = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const j = (i + 1) % pts.length;
+          a += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+        }
+        return Math.abs(a) * 0.5;
+      }
+
+      function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+      function orderQuad(pts) {
+        // Order 4 points as TL, TR, BR, BL
+        const sums = pts.map((p) => p.x + p.y);
+        const diffs = pts.map((p) => p.y - p.x);
+        const tl = pts[sums.indexOf(Math.min(...sums))];
+        const br = pts[sums.indexOf(Math.max(...sums))];
+        const tr = pts[diffs.indexOf(Math.min(...diffs))];
+        const bl = pts[diffs.indexOf(Math.max(...diffs))];
+        const res = [tl, tr, br, bl];
+        // Ensure distinct corners
+        for (let i = 0; i < 4; i++) {
+          for (let j = i + 1; j < 4; j++) {
+            if (dist(res[i], res[j]) < 1e-4) {
+              // fallback angle sort around centroid
+              const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+              const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+              const sorted = [...pts].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+              return sorted;
+            }
+          }
+        }
+        return res;
+      }
+
+      function isValidQuad(q, w, h) {
+        if (!q || q.length !== 4) return false;
+        const area = polyArea(q);
+        const frac = area / (w * h);
+        if (frac < 0.11 || frac > 0.96) return false;
+
+        // Check convexity via cross products
+        let sign = 0;
+        for (let i = 0; i < 4; i++) {
+          const p0 = q[i];
+          const p1 = q[(i + 1) % 4];
+          const p2 = q[(i + 2) % 4];
+          const v1x = p1.x - p0.x, v1y = p1.y - p0.y;
+          const v2x = p2.x - p1.x, v2y = p2.y - p1.y;
+          const cross = v1x * v2y - v1y * v2x;
+          if (Math.abs(cross) < 1e-3) return false;
+          const s = cross > 0 ? 1 : -1;
+          if (sign === 0) sign = s;
+          else if (sign !== s) return false;
+
+          // Check corner angle between ~38 deg and ~142 deg
+          const l1 = Math.hypot(v1x, v1y);
+          const l2 = Math.hypot(v2x, v2y);
+          if (l1 < Math.min(w, h) * 0.14 || l2 < Math.min(w, h) * 0.14) return false;
+          const dot = (-v1x * v2x - v1y * v2y) / (l1 * l2);
+          if (dot > 0.78 || dot < -0.78) return false;
+        }
+        return true;
+      }
+
+      function convexHull(points) {
+        if (points.length <= 3) return points.slice();
+        const pts = points.slice().sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+        const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        const lower = [];
+        for (const p of pts) {
+          while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+          lower.push(p);
+        }
+        const upper = [];
+        for (let i = pts.length - 1; i >= 0; i--) {
+          const p = pts[i];
+          while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+          upper.push(p);
+        }
+        lower.pop();
+        upper.pop();
+        return lower.concat(upper);
+      }
+
+      function simplifyHullToQuad(hull) {
+        // Iteratively remove vertex causing smallest area loss until 4 remain
+        let pts = hull.slice();
+        if (pts.length < 4) return null;
+        while (pts.length > 4) {
+          let minArea = Infinity;
+          let removeIdx = 0;
+          const n = pts.length;
+          for (let i = 0; i < n; i++) {
+            const p0 = pts[(i - 1 + n) % n];
+            const p1 = pts[i];
+            const p2 = pts[(i + 1) % n];
+            const tri = Math.abs((p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)) * 0.5;
+            if (tri < minArea) {
+              minArea = tri;
+              removeIdx = i;
+            }
+          }
+          pts.splice(removeIdx, 1);
+        }
+        return orderQuad(pts);
+      }
+
+      function detectDocumentQuad(sourceEl, srcW, srcH) {
+        if (!srcW || !srcH) return null;
+        const targetW = 200;
+        const scale = targetW / srcW;
+        const w = Math.max(80, Math.round(targetW));
+        const h = Math.max(80, Math.round(srcH * scale));
+        procCanvas.width = w;
+        procCanvas.height = h;
+        procCtx.drawImage(sourceEl, 0, 0, w, h);
+
+        const data = procCtx.getImageData(0, 0, w, h).data;
+        const gray = new Float32Array(w * h);
+        for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+          gray[i] = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+        }
+
+        // Fast 3x3 box blur to suppress noise
+        const blur = new Float32Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          const row = y * w;
+          for (let x = 1; x < w - 1; x++) {
+            const idx = row + x;
+            blur[idx] = (
+              gray[idx - w - 1] + gray[idx - w] + gray[idx - w + 1] +
+              gray[idx - 1] + gray[idx] + gray[idx + 1] +
+              gray[idx + w - 1] + gray[idx + w] + gray[idx + w + 1]
+            ) / 9;
+          }
+        }
+
+        // Sobel gradient magnitude
+        const mag = new Float32Array(w * h);
+        let sumMag = 0;
+        let countMag = 0;
+        for (let y = 2; y < h - 2; y++) {
+          const row = y * w;
+          for (let x = 2; x < w - 2; x++) {
+            const i = row + x;
+            const gx = -blur[i - w - 1] + blur[i - w + 1] - 2 * blur[i - 1] + 2 * blur[i + 1] - blur[i + w - 1] + blur[i + w + 1];
+            const gy = -blur[i - w - 1] - 2 * blur[i - w] - blur[i - w + 1] + blur[i + w - 1] + 2 * blur[i + w] + blur[i + w + 1];
+            const m = Math.abs(gx) + Math.abs(gy);
+            mag[i] = m;
+            if (m > 18) { sumMag += m; countMag++; }
+          }
+        }
+
+        // Method A: Bright document vs. darker background region (works great for paper/cards on desk)
+        let bestQuad = null;
+        let bestScore = 0;
+
+        // Compute mean border luminance vs center luminance
+        let borderSum = 0, borderN = 0;
+        const padX = Math.max(3, Math.round(w * 0.04));
+        const padY = Math.max(3, Math.round(h * 0.04));
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            if (x < padX || x >= w - padX || y < padY || y >= h - padY) {
+              borderSum += blur[y * w + x];
+              borderN++;
+            }
+          }
+        }
+        const borderMean = borderN ? borderSum / borderN : 128;
+
+        // Estimate strong contrast points against border color
+        let minGray = 255, maxGray = 0;
+        for (let i = 0; i < blur.length; i++) {
+          if (blur[i] < minGray) minGray = blur[i];
+          if (blur[i] > maxGray) maxGray = blur[i];
+        }
+        const dynRange = maxGray - minGray;
+
+        // Strategy 1: Connected strong-edge convex hull (works for any light/dark card)
+        if (countMag > 25) {
+          const avgStrong = sumMag / countMag;
+          const thresh = Math.max(55, avgStrong * 1.15);
+          const edgePts = [];
+          // Scan inward from each edge to grab outer boundary points (ignores inner text!)
+          const step = 2;
+          for (let y = 4; y < h - 4; y += step) {
+            const row = y * w;
+            let lx = -1, rx = -1;
+            for (let x = 4; x < w - 4; x++) {
+              if (mag[row + x] >= thresh) { lx = x; break; }
+            }
+            for (let x = w - 5; x >= 4; x--) {
+              if (mag[row + x] >= thresh) { rx = x; break; }
+            }
+            if (lx !== -1) edgePts.push({ x: lx, y });
+            if (rx !== -1 && rx !== lx) edgePts.push({ x: rx, y });
+          }
+          for (let x = 4; x < w - 4; x += step) {
+            let ty = -1, by = -1;
+            for (let y = 4; y < h - 4; y++) {
+              if (mag[y * w + x] >= thresh) { ty = y; break; }
+            }
+            for (let y = h - 5; y >= 4; y--) {
+              if (mag[y * w + x] >= thresh) { by = y; break; }
+            }
+            if (ty !== -1) edgePts.push({ x, y: ty });
+            if (by !== -1 && by !== ty) edgePts.push({ x, y: by });
+          }
+          if (edgePts.length >= 16) {
+            const hull = convexHull(edgePts);
+            const q = simplifyHullToQuad(hull);
+            if (isValidQuad(q, w, h)) {
+              // Score by how well edges lie on strong gradients
+              let onEdge = 0;
+              const samples = 24;
+              for (let e = 0; e < 4; e++) {
+                const a = q[e], b = q[(e + 1) % 4];
+                for (let s = 1; s < samples; s++) {
+                  const t = s / samples;
+                  const sx = Math.round(a.x + (b.x - a.x) * t);
+                  const sy = Math.round(a.y + (b.y - a.y) * t);
+                  let localMax = 0;
+                  for (let dy = -2; dy <= 2; dy++) {
+                    const yy = clamp(sy + dy, 0, h - 1);
+                    for (let dx = -2; dx <= 2; dx++) {
+                      const xx = clamp(sx + dx, 0, w - 1);
+                      const v = mag[yy * w + xx];
+                      if (v > localMax) localMax = v;
+                    }
+                  }
+                  if (localMax >= thresh * 0.72) onEdge++;
+                }
+              }
+              const edgeSupport = onEdge / (4 * (samples - 1));
+              const areaFrac = polyArea(q) / (w * h);
+              const score = edgeSupport * 0.72 + Math.min(areaFrac, 0.75) * 0.28;
+              if (edgeSupport >= 0.34 && score > bestScore) {
+                bestScore = score;
+                bestQuad = q;
+              }
+            }
+          }
+        }
+
+        // Strategy 2: Largest contrast-vs-border blob (catches clean white paper on wood/dark desk even if edge blurred)
+        if (dynRange > 45) {
+          const diffThresh = Math.max(26, dynRange * 0.24);
+          const blobPts = [];
+          for (let y = 3; y < h - 3; y += 2) {
+            const row = y * w;
+            let lx = -1, rx = -1;
+            for (let x = 3; x < w - 3; x++) {
+              if (Math.abs(blur[row + x] - borderMean) > diffThresh) { lx = x; break; }
+            }
+            for (let x = w - 4; x >= 3; x--) {
+              if (Math.abs(blur[row + x] - borderMean) > diffThresh) { rx = x; break; }
+            }
+            if (lx !== -1 && rx - lx > w * 0.12) {
+              blobPts.push({ x: lx, y });
+              blobPts.push({ x: rx, y });
+            }
+          }
+          if (blobPts.length >= 16) {
+            const hull = convexHull(blobPts);
+            const q = simplifyHullToQuad(hull);
+            if (isValidQuad(q, w, h)) {
+              const areaFrac = polyArea(q) / (w * h);
+              const score = 0.48 + Math.min(areaFrac, 0.7) * 0.22;
+              if (score > bestScore && areaFrac < 0.90) {
+                bestScore = score;
+                bestQuad = q;
+              }
+            }
+          }
+        }
+
+        if (!bestQuad) return null;
+        return bestQuad.map((p) => ({
+          x: clamp(p.x / w, 0.005, 0.995),
+          y: clamp(p.y / h, 0.005, 0.995)
+        }));
+      }
+
+      // ---- 3x3 Homography Inverse Perspective Transform ----
+      function solveLinearSystem(A, b) {
+        const n = b.length;
+        const M = A.map((row, i) => row.slice().concat([b[i]]));
+        for (let i = 0; i < n; i++) {
+          let maxRow = i;
+          for (let k = i + 1; k < n; k++) {
+            if (Math.abs(M[k][i]) > Math.abs(M[maxRow][i])) maxRow = k;
+          }
+          const tmp = M[i]; M[i] = M[maxRow]; M[maxRow] = tmp;
+          if (Math.abs(M[i][i]) < 1e-12) return null;
+          for (let k = i + 1; k < n; k++) {
+            const f = M[k][i] / M[i][i];
+            for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j];
+          }
+        }
+        const x = new Array(n).fill(0);
+        for (let i = n - 1; i >= 0; i--) {
+          let sum = M[i][n];
+          for (let j = i + 1; j < n; j++) sum -= M[i][j] * x[j];
+          x[i] = sum / M[i][i];
+        }
+        return x;
+      }
+
+      // Maps dst rectangle (0,0)-(dstW,0)-(dstW,dstH)-(0,dstH) -> src quad (TL,TR,BR,BL)
+      function computeHomography(dstPts, srcPts) {
+        const A = [];
+        const b = [];
+        for (let i = 0; i < 4; i++) {
+          const dx = dstPts[i].x, dy = dstPts[i].y;
+          const sx = srcPts[i].x, sy = srcPts[i].y;
+          A.push([dx, dy, 1, 0, 0, 0, -dx * sx, -dy * sx]);
+          b.push(sx);
+          A.push([0, 0, 0, dx, dy, 1, -dx * sy, -dy * sy]);
+          b.push(sy);
+        }
+        const h = solveLinearSystem(A, b);
+        if (!h) return null;
+        return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+      }
+
+      function warpDocument(srcCanvas, normCorners, filterMode) {
+        const sw = srcCanvas.width;
+        const sh = srcCanvas.height;
+        const srcPts = normCorners.map((p) => ({ x: p.x * sw, y: p.y * sh }));
+
+        const topLen = dist(srcPts[0], srcPts[1]);
+        const botLen = dist(srcPts[3], srcPts[2]);
+        const leftLen = dist(srcPts[0], srcPts[3]);
+        const rightLen = dist(srcPts[1], srcPts[2]);
+
+        let outW = Math.max(200, Math.round(Math.max(topLen, botLen)));
+        let outH = Math.max(200, Math.round(Math.max(leftLen, rightLen)));
+        const maxSide = 2000;
+        if (Math.max(outW, outH) > maxSide) {
+          const r = maxSide / Math.max(outW, outH);
+          outW = Math.round(outW * r);
+          outH = Math.round(outH * r);
+        }
+
+        const dstPts = [
+          { x: 0, y: 0 },
+          { x: outW - 1, y: 0 },
+          { x: outW - 1, y: outH - 1 },
+          { x: 0, y: outH - 1 }
+        ];
+        const H = computeHomography(dstPts, srcPts);
+        if (!H) return srcCanvas;
+
+        const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+        const srcImg = srcCtx.getImageData(0, 0, sw, sh);
+        const sData = srcImg.data;
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = outW;
+        outCanvas.height = outH;
+        const outCtx = outCanvas.getContext('2d');
+        const outImg = outCtx.createImageData(outW, outH);
+        const dData = outImg.data;
+
+        const h0 = H[0], h1 = H[1], h2 = H[2];
+        const h3 = H[3], h4 = H[4], h5 = H[5];
+        const h6 = H[6], h7 = H[7];
+
+        for (let y = 0; y < outH; y++) {
+          const y1 = h1 * y + h2;
+          const y4 = h4 * y + h5;
+          const y7 = h7 * y + 1;
+          for (let x = 0; x < outW; x++) {
+            const denom = h6 * x + y7;
+            const u = (h0 * x + y1) / denom;
+            const v = (h3 * x + y4) / denom;
+            const di = (y * outW + x) * 4;
+
+            if (u < 0 || v < 0 || u >= sw - 1 || v >= sh - 1) {
+              dData[di] = 255; dData[di + 1] = 255; dData[di + 2] = 255; dData[di + 3] = 255;
+              continue;
+            }
+            const x0 = u | 0, y0 = v | 0;
+            const fx = u - x0, fy = v - y0;
+            const w00 = (1 - fx) * (1 - fy);
+            const w10 = fx * (1 - fy);
+            const w01 = (1 - fx) * fy;
+            const w11 = fx * fy;
+
+            const i00 = (y0 * sw + x0) * 4;
+            const i10 = i00 + 4;
+            const i01 = i00 + sw * 4;
+            const i11 = i01 + 4;
+
+            dData[di]     = sData[i00] * w00 + sData[i10] * w10 + sData[i01] * w01 + sData[i11] * w11;
+            dData[di + 1] = sData[i00 + 1] * w00 + sData[i10 + 1] * w10 + sData[i01 + 1] * w01 + sData[i11 + 1] * w11;
+            dData[di + 2] = sData[i00 + 2] * w00 + sData[i10 + 2] * w10 + sData[i01 + 2] * w01 + sData[i11 + 2] * w11;
+            dData[di + 3] = 255;
+          }
+        }
+
+        if (filterMode === 'magic') {
+          applyMagicEnhance(dData, outW, outH);
+        } else if (filterMode === 'bw') {
+          applyAdaptiveBW(dData, outW, outH);
+        }
+
+        outCtx.putImageData(outImg, 0, 0);
+        return outCanvas;
+      }
+
+      function applyMagicEnhance(d, w, h) {
+        // Percentile auto-levels + crisp contrast lift for ID cards & color pages
+        const hist = new Uint32Array(256);
+        const step = Math.max(1, Math.floor((w * h) / 20000));
+        let total = 0;
+        for (let i = 0; i < d.length; i += 4 * step) {
+          const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+          hist[lum]++;
+          total++;
+        }
+        let acc = 0, lo = 0, hi = 255;
+        for (let k = 0; k < 256; k++) {
+          acc += hist[k];
+          if (acc >= total * 0.015) { lo = k; break; }
+        }
+        acc = 0;
+        for (let k = 255; k >= 0; k--) {
+          acc += hist[k];
+          if (acc >= total * 0.04) { hi = k; break; }
+        }
+        if (hi <= lo + 25) { lo = 0; hi = 255; }
+        const gain = 255 / (hi - lo);
+        for (let i = 0; i < d.length; i += 4) {
+          let r = (d[i] - lo) * gain;
+          let g = (d[i + 1] - lo) * gain;
+          let b = (d[i + 2] - lo) * gain;
+          // Mild S-curve brightness lift for clean white paper
+          r = r < 0 ? 0 : r > 255 ? 255 : r;
+          g = g < 0 ? 0 : g > 255 ? 255 : g;
+          b = b < 0 ? 0 : b > 255 ? 255 : b;
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const sat = 1.12;
+          d[i]     = clamp(lum + (r - lum) * sat + 4, 0, 255);
+          d[i + 1] = clamp(lum + (g - lum) * sat + 4, 0, 255);
+          d[i + 2] = clamp(lum + (b - lum) * sat + 4, 0, 255);
+        }
+      }
+
+      function applyAdaptiveBW(d, w, h) {
+        // Fast integral-image adaptive threshold for razor-sharp printed text scans
+        const n = w * h;
+        const gray = new Uint8Array(n);
+        for (let i = 0, p = 0; i < n; i++, p += 4) {
+          gray[i] = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
+        }
+        const iw = w + 1;
+        const integ = new Float64Array(iw * (h + 1));
+        for (let y = 1; y <= h; y++) {
+          let rowSum = 0;
+          const gRow = (y - 1) * w;
+          const iRow = y * iw;
+          const pRow = (y - 1) * iw;
+          for (let x = 1; x <= w; x++) {
+            rowSum += gray[gRow + x - 1];
+            integ[iRow + x] = integ[pRow + x] + rowSum;
+          }
+        }
+        const r = Math.max(12, Math.round(Math.min(w, h) / 38));
+        const bias = 13;
+        for (let y = 0; y < h; y++) {
+          const y1 = Math.max(0, y - r);
+          const y2 = Math.min(h, y + r + 1);
+          const r1 = y1 * iw, r2 = y2 * iw;
+          for (let x = 0; x < w; x++) {
+            const x1 = Math.max(0, x - r);
+            const x2 = Math.min(w, x + r + 1);
+            const area = (x2 - x1) * (y2 - y1);
+            const mean = (integ[r2 + x2] - integ[r2 + x1] - integ[r1 + x2] + integ[r1 + x1]) / area;
+            const g = gray[y * w + x];
+            // Soft anti-aliased threshold for cleaner text strokes
+            const diff = mean - bias - g;
+            let v = 255;
+            if (diff > 6) v = 18;
+            else if (diff > -6) v = Math.round(255 - ((diff + 6) / 12) * 237);
+            const di = (y * w + x) * 4;
+            d[di] = v; d[di + 1] = v; d[di + 2] = v; d[di + 3] = 255;
+          }
+        }
+      }
+
+      // ---- Live Camera Control ----
+      function stopCamera() {
+        if (sc.detectTimer) {
+          clearInterval(sc.detectTimer);
+          sc.detectTimer = null;
+        }
+        if (sc.stream) {
+          sc.stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+          sc.stream = null;
+        }
+        sc.torchOn = false;
+        sc.canTorch = false;
+        elTorchBtn.disabled = true;
+        elTorchBtn.classList.remove('text-amber-300', 'bg-amber-400/20');
+        elVideo.srcObject = null;
+      }
+
+      function setRingProgress(frac) {
+        const f = clamp(frac, 0, 1);
+        elProgressRing.style.strokeDashoffset = String(RING_CIRC * (1 - f));
+      }
+
+      function videoDisplayRect() {
+        const vw = elVideo.videoWidth || 1;
+        const vh = elVideo.videoHeight || 1;
+        const cw = elOverlay.clientWidth || 1;
+        const ch = elOverlay.clientHeight || 1;
+        const vr = vw / vh;
+        const cr = cw / ch;
+        let rw, rh, rx, ry;
+        if (vr > cr) {
+          rw = cw; rh = cw / vr; rx = 0; ry = (ch - rh) / 2;
+        } else {
+          rh = ch; rw = ch * vr; rx = (cw - rw) / 2; ry = 0;
+        }
+        return { rx, ry, rw, rh };
+      }
+
+      function drawLiveOverlay(quad) {
+        const dpr = window.devicePixelRatio || 1;
+        const cw = elOverlay.clientWidth || 1;
+        const ch = elOverlay.clientHeight || 1;
+        if (elOverlay.width !== Math.round(cw * dpr) || elOverlay.height !== Math.round(ch * dpr)) {
+          elOverlay.width = Math.round(cw * dpr);
+          elOverlay.height = Math.round(ch * dpr);
+        }
+        const ctx = elOverlay.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cw, ch);
+
+        const box = videoDisplayRect();
+
+        if (!quad) {
+          // Subtle corner guide brackets
+          const pad = Math.min(box.rw, box.rh) * 0.1;
+          const x0 = box.rx + pad, y0 = box.ry + pad * 0.9;
+          const x1 = box.rx + box.rw - pad, y1 = box.ry + box.rh - pad * 0.9;
+          const len = 26;
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x0, y0 + len); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0);
+          ctx.moveTo(x1 - len, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + len);
+          ctx.moveTo(x0, y1 - len); ctx.lineTo(x0, y1); ctx.lineTo(x0 + len, y1);
+          ctx.moveTo(x1 - len, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - len);
+          ctx.stroke();
+          return;
+        }
+
+        const pts = quad.map((p) => ({ x: box.rx + p.x * box.rw, y: box.ry + p.y * box.rh }));
+
+        // Translucent emerald fill + crisp glowing outline
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.20)';
+        ctx.fill();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Corner dots
+        for (const p of pts) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+          ctx.fillStyle = '#10b981';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
+      async function startLiveCamera() {
+        sc.mode = 'live';
+        sc.smoothQuad = null;
+        sc.lastLiveQuad = null;
+        sc.steadyMs = 0;
+        sc.lastTick = performance.now();
+        setRingProgress(0);
+        elLiveStage.classList.remove('hidden');
+        elAdjustStage.classList.add('hidden');
+        elCamError.classList.add('hidden');
+        elAutoSnapBtn.classList.remove('hidden');
+        elTitle.textContent = 'Document Scanner';
+        elSubtitle.textContent = 'Align document inside frame';
+        elLiveHint.textContent = 'Point at a document or ID card';
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          elCamError.classList.remove('hidden');
+          elCamErrorText.textContent = 'Camera not available in this browser';
+          return;
+        }
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 }
+            },
+            audio: false
+          });
+          if (sc.mode !== 'live') {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          sc.stream = stream;
+          elVideo.srcObject = stream;
+          await elVideo.play().catch(() => {});
+
+          // Check torch capability
+          const track = stream.getVideoTracks()[0];
+          if (track && typeof track.getCapabilities === 'function') {
+            const caps = track.getCapabilities();
+            if (caps && caps.torch) {
+              sc.canTorch = true;
+              elTorchBtn.disabled = false;
+            }
+          }
+
+          if (sc.detectTimer) clearInterval(sc.detectTimer);
+          sc.detectTimer = setInterval(liveDetectTick, 150);
+        } catch (err) {
+          elCamError.classList.remove('hidden');
+          elCamErrorText.textContent = (err && err.name === 'NotAllowedError')
+            ? 'Camera permission blocked'
+            : 'Could not open camera';
+        }
+      }
+
+      function liveDetectTick() {
+        if (sc.mode !== 'live' || !elVideo.videoWidth || elVideo.readyState < 2) return;
+        const now = performance.now();
+        const dt = Math.min(300, Math.max(0, now - sc.lastTick));
+        sc.lastTick = now;
+
+        const q = detectDocumentQuad(elVideo, elVideo.videoWidth, elVideo.videoHeight);
+        if (!q) {
+          sc.smoothQuad = null;
+          sc.steadyMs = Math.max(0, sc.steadyMs - dt * 1.5);
+          setRingProgress(sc.steadyMs / 1050);
+          elLiveHint.textContent = 'Point at a document or ID card';
+          drawLiveOverlay(null);
+          return;
+        }
+
+        if (!sc.smoothQuad) {
+          sc.smoothQuad = q.map((p) => ({ x: p.x, y: p.y }));
+          sc.steadyMs = 0;
+        } else {
+          let maxMove = 0;
+          for (let i = 0; i < 4; i++) {
+            const d = dist(q[i], sc.smoothQuad[i]);
+            if (d > maxMove) maxMove = d;
+            sc.smoothQuad[i].x = sc.smoothQuad[i].x * 0.58 + q[i].x * 0.42;
+            sc.smoothQuad[i].y = sc.smoothQuad[i].y * 0.58 + q[i].y * 0.42;
+          }
+          if (sc.autoSnap && maxMove < 0.048) {
+            sc.steadyMs += dt;
+            elLiveHint.textContent = sc.steadyMs > 300 ? 'Hold steady… capturing' : 'Document detected';
+          } else {
+            sc.steadyMs = Math.max(0, sc.steadyMs - dt * 1.2);
+            elLiveHint.textContent = 'Document detected — hold steady or tap shutter';
+          }
+        }
+
+        sc.lastLiveQuad = sc.smoothQuad.map((p) => ({ x: p.x, y: p.y }));
+        drawLiveOverlay(sc.smoothQuad);
+        setRingProgress(sc.autoSnap ? sc.steadyMs / 1050 : 0);
+
+        if (sc.autoSnap && sc.steadyMs >= 1050) {
+          if (navigator.vibrate) { try { navigator.vibrate(25); } catch (_) {} }
+          captureLiveFrame();
+        }
+      }
+
+      function captureLiveFrame() {
+        if (!elVideo.videoWidth) return;
+        const c = document.createElement('canvas');
+        c.width = elVideo.videoWidth;
+        c.height = elVideo.videoHeight;
+        c.getContext('2d').drawImage(elVideo, 0, 0, c.width, c.height);
+        const initialQuad = sc.lastLiveQuad ? sc.lastLiveQuad.map((p) => ({ x: p.x, y: p.y })) : null;
+        stopCamera();
+        enterAdjustStage(c, initialQuad);
+      }
+
+      // ---- Adjust Stage (4-Corner Drag + Loupe + Filter) ----
+      function defaultInsetQuad() {
+        return [
+          { x: 0.06, y: 0.06 },
+          { x: 0.94, y: 0.06 },
+          { x: 0.94, y: 0.94 },
+          { x: 0.06, y: 0.94 }
+        ];
+      }
+
+      function enterAdjustStage(srcCanvas, initialQuad) {
+        sc.mode = 'adjust';
+        sc.srcCanvas = srcCanvas;
+        sc.draggingIdx = -1;
+        elLiveStage.classList.add('hidden');
+        elAdjustStage.classList.remove('hidden');
+        elAutoSnapBtn.classList.add('hidden');
+        elTitle.textContent = 'Adjust Corners';
+        elSubtitle.textContent = 'Drag corners to fit document edges';
+
+        if (initialQuad && initialQuad.length === 4) {
+          sc.corners = initialQuad.map((p) => ({ x: clamp(p.x, 0.005, 0.995), y: clamp(p.y, 0.005, 0.995) }));
+        } else {
+          const detected = detectDocumentQuad(srcCanvas, srcCanvas.width, srcCanvas.height);
+          sc.corners = detected || defaultInsetQuad();
+        }
+
+        updateFilterButtons();
+        requestAnimationFrame(() => drawAdjustCanvas());
+      }
+
+      function updateFilterButtons() {
+        document.querySelectorAll('.vt-scan-flt').forEach((btn) => {
+          const active = btn.getAttribute('data-vt-scan-filter') === sc.filter;
+          btn.classList.toggle('bg-emerald-500', active);
+          btn.classList.toggle('text-slate-950', active);
+          btn.classList.toggle('text-slate-300', !active);
+          btn.classList.toggle('hover:text-white', !active);
+        });
+      }
+
+      function drawAdjustCanvas() {
+        if (!sc.srcCanvas || sc.mode !== 'adjust') return;
+        const wrapW = Math.max(120, elAdjustWrap.clientWidth - 24);
+        const wrapH = Math.max(120, elAdjustWrap.clientHeight - 24);
+        const sw = sc.srcCanvas.width;
+        const sh = sc.srcCanvas.height;
+        const s = Math.min(wrapW / sw, wrapH / sh);
+        const dw = Math.round(sw * s);
+        const dh = Math.round(sh * s);
+
+        const dpr = window.devicePixelRatio || 1;
+        elAdjustCanvas.style.width = dw + 'px';
+        elAdjustCanvas.style.height = dh + 'px';
+        elAdjustCanvas.width = Math.round(dw * dpr);
+        elAdjustCanvas.height = Math.round(dh * dpr);
+
+        sc.drawBox = { x: 0, y: 0, w: dw, h: dh };
+
+        const ctx = elAdjustCanvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, dw, dh);
+        ctx.drawImage(sc.srcCanvas, 0, 0, dw, dh);
+
+        const pts = sc.corners.map((p) => ({ x: p.x * dw, y: p.y * dh }));
+
+        // Darken outside quad
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, dw, dh);
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+        ctx.fill('evenodd');
+        ctx.restore();
+
+        // Crisp emerald quad border
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Midpoint edge handles (subtle dashes)
+        ctx.strokeStyle = 'rgba(16,185,129,0.55)';
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < 4; i++) {
+          const a = pts[i], b = pts[(i + 1) % 4];
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          ctx.beginPath();
+          ctx.arc(mx, my, 4, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(16,185,129,0.85)';
+          ctx.fill();
+        }
+
+        // Large touch-friendly corner handles
+        pts.forEach((p, idx) => {
+          const isActive = idx === sc.draggingIdx;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, isActive ? 15 : 12, 0, Math.PI * 2);
+          ctx.fillStyle = isActive ? '#34d399' : '#10b981';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        });
+      }
+
+      function drawLoupe(normPt) {
+        if (!sc.srcCanvas || !normPt) {
+          elLoupeCanvas.classList.add('hidden');
+          return;
+        }
+        elLoupeCanvas.classList.remove('hidden');
+        const lw = elLoupeCanvas.width;
+        const lh = elLoupeCanvas.height;
+        const lctx = elLoupeCanvas.getContext('2d');
+        lctx.clearRect(0, 0, lw, lh);
+        const sw = sc.srcCanvas.width;
+        const sh = sc.srcCanvas.height;
+        const patch = Math.max(40, Math.min(sw, sh) * 0.12);
+        const sx = normPt.x * sw - patch / 2;
+        const sy = normPt.y * sh - patch / 2;
+        lctx.fillStyle = '#000';
+        lctx.fillRect(0, 0, lw, lh);
+        lctx.drawImage(sc.srcCanvas, sx, sy, patch, patch, 0, 0, lw, lh);
+        // Crosshair
+        lctx.strokeStyle = '#10b981';
+        lctx.lineWidth = 2;
+        lctx.beginPath();
+        lctx.moveTo(lw / 2 - 14, lh / 2); lctx.lineTo(lw / 2 + 14, lh / 2);
+        lctx.moveTo(lw / 2, lh / 2 - 14); lctx.lineTo(lw / 2, lh / 2 + 14);
+        lctx.stroke();
+        // Flip loupe side if dragging top-left corner
+        const onLeft = normPt.x < 0.35 && normPt.y < 0.35;
+        elLoupeCanvas.style.left = onLeft ? 'auto' : '12px';
+        elLoupeCanvas.style.right = onLeft ? '12px' : 'auto';
+      }
+
+      function pointerToNorm(e) {
+        const rect = elAdjustCanvas.getBoundingClientRect();
+        return {
+          x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+          y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+          px: e.clientX - rect.left,
+          py: e.clientY - rect.top,
+          rw: rect.width,
+          rh: rect.height
+        };
+      }
+
+      elAdjustCanvas.addEventListener('pointerdown', (e) => {
+        if (sc.mode !== 'adjust' || !sc.corners) return;
+        const pt = pointerToNorm(e);
+        let best = -1, bestD = 42; // generous touch hit radius
+        sc.corners.forEach((c, idx) => {
+          const d = Math.hypot(c.x * pt.rw - pt.px, c.y * pt.rh - pt.py);
+          if (d < bestD) { bestD = d; best = idx; }
+        });
+        if (best >= 0) {
+          sc.draggingIdx = best;
+          try { elAdjustCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+          drawAdjustCanvas();
+          drawLoupe(sc.corners[best]);
+        }
+      });
+
+      elAdjustCanvas.addEventListener('pointermove', (e) => {
+        if (sc.draggingIdx < 0 || sc.mode !== 'adjust') return;
+        const pt = pointerToNorm(e);
+        sc.corners[sc.draggingIdx].x = pt.x;
+        sc.corners[sc.draggingIdx].y = pt.y;
+        drawAdjustCanvas();
+        drawLoupe(sc.corners[sc.draggingIdx]);
+      });
+
+      function endDrag() {
+        if (sc.draggingIdx >= 0) {
+          sc.draggingIdx = -1;
+          drawAdjustCanvas();
+          elLoupeCanvas.classList.add('hidden');
+        }
+      }
+      elAdjustCanvas.addEventListener('pointerup', endDrag);
+      elAdjustCanvas.addEventListener('pointercancel', endDrag);
+
+      function loadImageFileToCanvas(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            const c = document.createElement('canvas');
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            const maxDim = 2200;
+            if (Math.max(w, h) > maxDim) {
+              const r = maxDim / Math.max(w, h);
+              w = Math.round(w * r);
+              h = Math.round(h * r);
+            }
+            c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(c);
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('Could not load image'));
+          };
+          img.src = url;
+        });
+      }
+
+      function closeScanner() {
+        stopCamera();
+        sc.mode = 'closed';
+        elLoupeCanvas.classList.add('hidden');
+        modal.classList.add('hidden');
+      }
+
+      function openScannerLive() {
+        sc.openedFromUpload = false;
+        modal.classList.remove('hidden');
+        if (window.vtScannerBridge) window.vtScannerBridge.refreshIcons();
+        startLiveCamera();
+      }
+
+      async function openScannerForFile(file) {
+        if (!file) return;
+        sc.openedFromUpload = true;
+        stopCamera();
+        modal.classList.remove('hidden');
+        if (window.vtScannerBridge) window.vtScannerBridge.refreshIcons();
+        try {
+          const canvas = await loadImageFileToCanvas(file);
+          enterAdjustStage(canvas, null);
+        } catch (_) {
+          if (window.vtScannerBridge) window.vtScannerBridge.showToast('Could not open image for smart crop', 'warning');
+          closeScanner();
+        }
+      }
+
+      // ---- Wire up buttons ----
+      const openBtn = document.getElementById('openDocScannerBtn');
+      if (openBtn) openBtn.addEventListener('click', openScannerLive);
+
+      const smartBtn = document.getElementById('openSmartCropBtn');
+      if (smartBtn) smartBtn.addEventListener('click', () => {
+        const f = window.vtScannerBridge && window.vtScannerBridge.getPendingFile();
+        if (f) openScannerForFile(f);
+      });
+
+      document.getElementById('vtScanCancelBtn').addEventListener('click', closeScanner);
+      document.getElementById('vtScanShutterBtn').addEventListener('click', captureLiveFrame);
+      document.getElementById('vtScanGalleryBtn').addEventListener('click', () => elFallbackInput.click());
+      document.getElementById('vtScanErrorPickBtn').addEventListener('click', () => elFallbackInput.click());
+
+      elFallbackInput.addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        stopCamera();
+        try {
+          const canvas = await loadImageFileToCanvas(f);
+          enterAdjustStage(canvas, null);
+        } catch (_) {
+          if (window.vtScannerBridge) window.vtScannerBridge.showToast('Could not read selected photo', 'warning');
+        }
+      });
+
+      elAutoSnapBtn.addEventListener('click', () => {
+        sc.autoSnap = !sc.autoSnap;
+        elAutoSnapBtn.textContent = sc.autoSnap ? 'Auto: ON' : 'Auto: OFF';
+        elAutoSnapBtn.classList.toggle('bg-emerald-500/20', sc.autoSnap);
+        elAutoSnapBtn.classList.toggle('text-emerald-300', sc.autoSnap);
+        elAutoSnapBtn.classList.toggle('border-emerald-400/40', sc.autoSnap);
+        elAutoSnapBtn.classList.toggle('bg-white/10', !sc.autoSnap);
+        elAutoSnapBtn.classList.toggle('text-slate-300', !sc.autoSnap);
+        elAutoSnapBtn.classList.toggle('border-white/15', !sc.autoSnap);
+        if (!sc.autoSnap) { sc.steadyMs = 0; setRingProgress(0); }
+      });
+
+      elTorchBtn.addEventListener('click', async () => {
+        if (!sc.canTorch || !sc.stream) return;
+        const track = sc.stream.getVideoTracks()[0];
+        if (!track) return;
+        sc.torchOn = !sc.torchOn;
+        try {
+          await track.applyConstraints({ advanced: [{ torch: sc.torchOn }] });
+          elTorchBtn.classList.toggle('text-amber-300', sc.torchOn);
+          elTorchBtn.classList.toggle('bg-amber-400/20', sc.torchOn);
+        } catch (_) {
+          sc.torchOn = false;
+        }
+      });
+
+      document.getElementById('vtScanRetakeBtn').addEventListener('click', () => {
+        sc.openedFromUpload = false;
+        startLiveCamera();
+      });
+
+      document.getElementById('vtScanAutoDetectBtn').addEventListener('click', () => {
+        if (!sc.srcCanvas) return;
+        const q = detectDocumentQuad(sc.srcCanvas, sc.srcCanvas.width, sc.srcCanvas.height);
+        if (q) {
+          sc.corners = q;
+          drawAdjustCanvas();
+          if (window.vtScannerBridge) window.vtScannerBridge.showToast('Edges detected!', 'success');
+        } else {
+          if (window.vtScannerBridge) window.vtScannerBridge.showToast('Could not find clear edges — drag corners manually', 'warning');
+        }
+      });
+
+      document.getElementById('vtScanResetQuadBtn').addEventListener('click', () => {
+        sc.corners = [
+          { x: 0.005, y: 0.005 },
+          { x: 0.995, y: 0.005 },
+          { x: 0.995, y: 0.995 },
+          { x: 0.005, y: 0.995 }
+        ];
+        drawAdjustCanvas();
+      });
+
+      document.getElementById('vtScanRotateBtn').addEventListener('click', () => {
+        if (!sc.srcCanvas) return;
+        const rot = document.createElement('canvas');
+        rot.width = sc.srcCanvas.height;
+        rot.height = sc.srcCanvas.width;
+        const rctx = rot.getContext('2d');
+        rctx.translate(rot.width / 2, rot.height / 2);
+        rctx.rotate(Math.PI / 2);
+        rctx.drawImage(sc.srcCanvas, -sc.srcCanvas.width / 2, -sc.srcCanvas.height / 2);
+        sc.srcCanvas = rot;
+        // Rotate normalized corners 90 deg CW: (x,y) -> (1-y, x), shift TL->TR->BR->BL
+        const rc = sc.corners.map((p) => ({ x: 1 - p.y, y: p.x }));
+        sc.corners = orderQuad(rc);
+        drawAdjustCanvas();
+      });
+
+      document.querySelectorAll('.vt-scan-flt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          sc.filter = btn.getAttribute('data-vt-scan-filter') || 'magic';
+          updateFilterButtons();
+        });
+      });
+
+      document.getElementById('vtScanApplyBtn').addEventListener('click', () => {
+        if (!sc.srcCanvas || !sc.corners) return;
+        const applyBtn = document.getElementById('vtScanApplyBtn');
+        const oldHtml = applyBtn.innerHTML;
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Flattening…';
+
+        setTimeout(() => {
+          try {
+            const ordered = orderQuad(sc.corners);
+            const warped = warpDocument(sc.srcCanvas, ordered, sc.filter);
+            warped.toBlob((blob) => {
+              applyBtn.disabled = false;
+              applyBtn.innerHTML = oldHtml;
+              if (!blob) {
+                if (window.vtScannerBridge) window.vtScannerBridge.showToast('Could not create scanned image', 'warning');
+                return;
+              }
+              const fname = 'scanned-' + new Date().toISOString().slice(0, 10) + '-' + String(Date.now()).slice(-4) + '.jpg';
+              const scannedFile = new File([blob], fname, { type: 'image/jpeg', lastModified: Date.now() });
+              if (window.vtScannerBridge) {
+                window.vtScannerBridge.setScannedFile(scannedFile, {
+                  runOcr: true,
+                  toast: 'Document scanned & flattened!'
+                });
+              }
+              closeScanner();
+            }, 'image/jpeg', 0.90);
+          } catch (err) {
+            applyBtn.disabled = false;
+            applyBtn.innerHTML = oldHtml;
+            if (window.vtScannerBridge) window.vtScannerBridge.showToast('Scan crop failed — try adjusting corners', 'warning');
+          }
+        }, 20);
+      });
+
+      window.addEventListener('resize', () => {
+        if (sc.mode === 'adjust') drawAdjustCanvas();
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && sc.mode === 'live') {
+          stopCamera();
+        }
+      });
+    })();
+  </script>
+
 </body>
 </html>
