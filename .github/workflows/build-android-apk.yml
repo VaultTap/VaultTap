@@ -253,6 +253,146 @@ jobs:
               ma.write_text(code, encoding="utf-8")
               print("Injected VaultTapBiometric bridge into", ma)
           BIOEOF
+      - name: Add Google ML Kit Document Scanner & Camera Permission
+        run: |
+          python3 - << 'SCANEOF'
+          from pathlib import Path
+          import re
+
+          # 1. Add CAMERA permission (for WebView fallback scanner)
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              xml = manifest.read_text(encoding="utf-8")
+              perms = (
+                  '    <uses-permission android:name="android.permission.CAMERA" />\n'
+                  '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
+              )
+              if "android.permission.CAMERA" not in xml:
+                  xml = xml.replace("<application", perms + "    <application", 1)
+                  manifest.write_text(xml, encoding="utf-8")
+                  print("Added CAMERA permission to AndroidManifest.xml")
+
+          # 2. Add ML Kit Document Scanner dependency (~300 KB APK impact)
+          gradle = Path("android/app/build.gradle")
+          if gradle.exists():
+              g = gradle.read_text(encoding="utf-8")
+              dep = "    implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'\n"
+              if "play-services-mlkit-document-scanner" not in g:
+                  g = re.sub(r"(dependencies\s*\{\s*\n)", r"\1" + dep, g, count=1)
+                  gradle.write_text(g, encoding="utf-8")
+                  print("Added play-services-mlkit-document-scanner:16.0.0 to app/build.gradle")
+
+          # 3. Inject VaultTapScanner JavascriptInterface into MainActivity.java
+          for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
+              code = ma.read_text(encoding="utf-8")
+              if "VaultTapScannerBridge" in code:
+                  continue
+              imports = (
+                  "import android.app.Activity;\n"
+                  "import android.content.IntentSender;\n"
+                  "import android.net.Uri;\n"
+                  "import android.util.Base64;\n"
+                  "import androidx.activity.result.ActivityResultLauncher;\n"
+                  "import androidx.activity.result.IntentSenderRequest;\n"
+                  "import androidx.activity.result.contract.ActivityResultContracts;\n"
+                  "import com.google.mlkit.vision.documentscanner.GmsDocumentScanner;\n"
+                  "import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;\n"
+                  "import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;\n"
+                  "import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;\n"
+                  "import java.io.ByteArrayOutputStream;\n"
+                  "import java.io.InputStream;\n"
+              )
+              code = code.replace("public class MainActivity", imports + "\npublic class MainActivity", 1)
+
+              field_and_init = (
+                  "    private ActivityResultLauncher<IntentSenderRequest> vtScannerLauncher;\n"
+                  "    private void initVtScanner() {\n"
+                  "        vtScannerLauncher = registerForActivityResult(\n"
+                  "            new ActivityResultContracts.StartIntentSenderForResult(),\n"
+                  "            result -> {\n"
+                  "                try {\n"
+                  "                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {\n"
+                  "                        GmsDocumentScanningResult scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.getData());\n"
+                  "                        if (scanResult != null && scanResult.getPages() != null && !scanResult.getPages().isEmpty()) {\n"
+                  "                            Uri imgUri = scanResult.getPages().get(0).getImageUri();\n"
+                  "                            InputStream is = getContentResolver().openInputStream(imgUri);\n"
+                  "                            if (is != null) {\n"
+                  "                                ByteArrayOutputStream baos = new ByteArrayOutputStream();\n"
+                  "                                byte[] buf = new byte[8192];\n"
+                  "                                int n;\n"
+                  "                                while ((n = is.read(buf)) != -1) baos.write(buf, 0, n);\n"
+                  "                                is.close();\n"
+                  "                                String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);\n"
+                  "                                sendScanResult(true, \"data:image/jpeg;base64,\" + b64, \"\");\n"
+                  "                                return;\n"
+                  "                            }\n"
+                  "                        }\n"
+                  "                        sendScanResult(false, \"\", \"No page returned\");\n"
+                  "                    } else {\n"
+                  "                        sendScanResult(false, \"\", \"CANCELLED\");\n"
+                  "                    }\n"
+                  "                } catch (Exception e) {\n"
+                  "                    sendScanResult(false, \"\", e.getMessage() != null ? e.getMessage() : \"Scan error\");\n"
+                  "                }\n"
+                  "            }\n"
+                  "        );\n"
+                  "    }\n"
+                  "    private void sendScanResult(final boolean ok, final String dataUrl, final String msg) {\n"
+                  "        runOnUiThread(() -> {\n"
+                  "            try {\n"
+                  "                WebView wv = getBridge() != null ? getBridge().getWebView() : null;\n"
+                  "                if (wv == null) return;\n"
+                  "                String js = \"window.__vtNativeScanResult && window.__vtNativeScanResult(\" + (ok ? \"true\" : \"false\") + \",\" + JSONObject.quote(dataUrl == null ? \"\" : dataUrl) + \",\" + JSONObject.quote(msg == null ? \"\" : msg) + \");\";\n"
+                  "                wv.evaluateJavascript(js, null);\n"
+                  "            } catch (Exception ignored) {}\n"
+                  "        });\n"
+                  "    }\n"
+              )
+
+              attach = (
+                  "        initVtScanner();\n"
+                  "        if (getBridge() != null && getBridge().getWebView() != null) {\n"
+                  "            getBridge().getWebView().addJavascriptInterface(new VaultTapScannerBridge(), \"VaultTapScanner\");\n"
+                  "        }\n"
+              )
+              code = code.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n" + attach, 1)
+
+              bridge_class = (
+                  "\n    private class VaultTapScannerBridge {\n"
+                  "        @JavascriptInterface\n"
+                  "        public boolean isAvailable() {\n"
+                  "            return true;\n"
+                  "        }\n"
+                  "        @JavascriptInterface\n"
+                  "        public void scan() {\n"
+                  "            runOnUiThread(() -> {\n"
+                  "                try {\n"
+                  "                    GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()\n"
+                  "                        .setGalleryImportAllowed(true)\n"
+                  "                        .setPageLimit(1)\n"
+                  "                        .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)\n"
+                  "                        .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)\n"
+                  "                        .build();\n"
+                  "                    GmsDocumentScanner scanner = GmsDocumentScanning.getClient(options);\n"
+                  "                    scanner.getStartScanIntent(MainActivity.this)\n"
+                  "                        .addOnSuccessListener(intentSender -> {\n"
+                  "                            vtScannerLauncher.launch(new IntentSenderRequest.Builder(intentSender).build());\n"
+                  "                        })\n"
+                  "                        .addOnFailureListener(e -> {\n"
+                  "                            sendScanResult(false, \"\", e.getMessage() != null ? e.getMessage() : \"ML Kit unavailable\");\n"
+                  "                        });\n"
+                  "                } catch (Exception e) {\n"
+                  "                    sendScanResult(false, \"\", e.getMessage() != null ? e.getMessage() : \"Scanner error\");\n"
+                  "                }\n"
+                  "            });\n"
+                  "        }\n"
+                  "    }\n"
+              )
+              last_brace = code.rfind("}")
+              code = code[:last_brace] + field_and_init + bridge_class + "\n}\n"
+              ma.write_text(code, encoding="utf-8")
+              print("Injected VaultTapScanner bridge into", ma)
+          SCANEOF
 
       - name: Generate Android App Icon
         run: |
