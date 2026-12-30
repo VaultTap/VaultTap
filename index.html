@@ -2002,8 +2002,18 @@
         return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
       }
 
+      let _vtLastToastMsg = '';
+      let _vtLastToastAt = 0;
       function showToast(message, type = 'dark') {
         const container = document.getElementById('toastContainer');
+        if (!container) return;
+        const msgKey = String(message || '').trim();
+        const now = Date.now();
+        // v59: suppress duplicate toasts within 3s and replace older toast instead of stacking
+        if (msgKey === _vtLastToastMsg && (now - _vtLastToastAt) < 3000) return;
+        _vtLastToastMsg = msgKey;
+        _vtLastToastAt = now;
+        while (container.firstChild) container.removeChild(container.firstChild);
         const el = document.createElement('div');
         const bg = type === 'success' ? 'bg-emerald-700 text-white' : type === 'warning' ? 'bg-amber-600 text-white' : 'bg-slate-900 text-white';
         el.className = `toast-enter ${bg} px-4 py-2.5 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2 pointer-events-auto max-w-full`;
@@ -6638,7 +6648,7 @@
           if (out && out.ok) {
             localStorage.removeItem(VT_DRIVE_PENDING_RT_KEY);
             try { localStorage.setItem('vt_gdrive_diag', 'saved_ok'); } catch (_) {}
-            if (typeof showToast === 'function') showToast('Permanent Google Drive sync saved!', 'success');
+            // v59: keep refresh-token persistence silent to avoid duplicate Drive toasts
           } else if (out && out.__error) {
             if (typeof showToast === 'function') showToast(`Drive save error (${out.status})`, 'warning');
           }
@@ -7003,11 +7013,14 @@
       let vtDrivePromptShownThisSession = false;
       function vtMaybePromptDriveBackupAfterLogin() {
         if (vtDrivePromptShownThisSession || !state.user) return;
+        // v58 UX fix: never ask a user to "Back Up Now" when they have 0 documents in their vault
+        if (!state.docs || state.docs.length === 0) return;
         const tok = vtGetDriveToken();
         if (!tok) return;
         // If user already has Drive auto-backup enabled and synced before, skip the modal and quietly sync
         try {
           if (localStorage.getItem('vt_gdrive_prompt_done') === '1') return;
+          if (localStorage.getItem(VT_DRIVE_LAST_SYNC_KEY)) return;
         } catch (_) {}
         const modal = document.getElementById('vtDrivePromptModal');
         if (!modal) return;
