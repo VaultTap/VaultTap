@@ -6789,6 +6789,22 @@
         try {
           const jsonStr = await vtBuildBackupPayloadJson();
           const existing = await vtDriveFindBackupFile(token);
+          // Safety guard (v57): NEVER overwrite an existing non-empty Drive backup with an empty local vault!
+          if (existing && Number(existing.size || 0) > 200) {
+            let localEmpty = (!state.docs || state.docs.length === 0) && (!state.packs || state.packs.length === 0);
+            if (!localEmpty) {
+              try {
+                const parsed = JSON.parse(jsonStr);
+                const fCount = parsed && parsed.files ? Object.keys(parsed.files).length : 0;
+                const dCount = parsed && Array.isArray(parsed.docs) ? parsed.docs.length : 0;
+                if (fCount === 0 && dCount === 0) localEmpty = true;
+              } catch (_) {}
+            }
+            if (localEmpty) {
+              if (!silent) showToast('Protected your Drive backup! Local vault is empty — tap Restore first.', 'warning');
+              return false;
+            }
+          }
           const boundary = 'vt_boundary_' + Date.now();
           const metadata = existing
             ? { name: VT_DRIVE_FILE_NAME }
@@ -6858,13 +6874,16 @@
         }
 
         if (onlyIfMissing) {
-          let missingCount = 0;
-          for (const d of state.docs) {
-            if (!isLocalPath(d.file_path)) continue;
-            const blob = await getLocalFileBlob(d.file_path);
-            if (!blob) missingCount++;
+          // v57 fix: on a fresh install state.docs is empty — ALWAYS check Drive for a backup to restore!
+          if (state.docs.length > 0) {
+            let missingCount = 0;
+            for (const d of state.docs) {
+              if (!isLocalPath(d.file_path)) continue;
+              const blob = await getLocalFileBlob(d.file_path);
+              if (!blob) missingCount++;
+            }
+            if (missingCount === 0) return 0;
           }
-          if (missingCount === 0) return 0;
         }
 
         vtDriveBusy = true;
@@ -6917,7 +6936,13 @@
             if (typeof updateLocalStorageBadge === 'function') updateLocalStorageBadge();
             showToast(`Restored ${restored} file${restored > 1 ? 's' : ''} from Google Drive!`, 'success');
           } else if (!silent) {
-            showToast('All your local files are already up to date.', 'info');
+            const bkFiles = data.files ? Object.keys(data.files).length : 0;
+            const bkDocs = Array.isArray(data.docs) ? data.docs.length : 0;
+            if (bkFiles === 0 && bkDocs === 0) {
+              showToast('Your Drive backup currently has 0 saved files.', 'info');
+            } else {
+              showToast('All your local files are already up to date.', 'info');
+            }
           }
           return restored;
         } catch (err) {
