@@ -393,6 +393,18 @@ jobs:
               ma.write_text(code, encoding="utf-8")
               print("Injected VaultTapScanner bridge into", ma)
           SCANEOF
+      - name: Bump minSdkVersion to 24 for ML Kit Scanner
+        run: |
+          python3 - << 'SDKEOF'
+          from pathlib import Path
+          import re
+          vg = Path("android/variables.gradle")
+          if vg.exists():
+              t = vg.read_text(encoding="utf-8")
+              t = re.sub(r"minSdkVersion\s*=\s*\d+", "minSdkVersion = 24", t)
+              vg.write_text(t, encoding="utf-8")
+              print("Updated android/variables.gradle minSdkVersion = 24")
+          SDKEOF
 
       - name: Generate Android App Icon
         run: |
