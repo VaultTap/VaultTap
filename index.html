@@ -8176,7 +8176,55 @@
         modal.classList.add('hidden');
       }
 
+      function vtHasNativeMlKit() {
+        try {
+          return !!(window.VaultTapScanner && typeof window.VaultTapScanner.scan === 'function' && window.VaultTapScanner.isAvailable());
+        } catch (_) {
+          return false;
+        }
+      }
+
+      window.__vtNativeScanResult = function (ok, dataUrl, errMsg) {
+        if (!ok) {
+          if (errMsg && errMsg !== 'CANCELLED') {
+            if (window.vtScannerBridge) window.vtScannerBridge.showToast('Opening built-in scanner…', 'neutral');
+            sc.openedFromUpload = false;
+            modal.classList.remove('hidden');
+            if (window.vtScannerBridge) window.vtScannerBridge.refreshIcons();
+            startLiveCamera();
+          }
+          return;
+        }
+        if (!dataUrl) return;
+        try {
+          const parts = dataUrl.split(',');
+          const mimeMatch = (parts[0] || '').match(/:(.*?);/);
+          const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+          const bin = atob(parts[1] || '');
+          const len = bin.length;
+          const bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+          const blob = new Blob([bytes], { type: mime });
+          const fname = 'scanned-' + new Date().toISOString().slice(0, 10) + '-' + String(Date.now()).slice(-4) + '.jpg';
+          const file = new File([blob], fname, { type: mime, lastModified: Date.now() });
+          if (window.vtScannerBridge) {
+            window.vtScannerBridge.setScannedFile(file, {
+              runOcr: true,
+              toast: 'Document scanned with ML Kit!'
+            });
+          }
+        } catch (_) {
+          if (window.vtScannerBridge) window.vtScannerBridge.showToast('Could not read scanned image', 'warning');
+        }
+      };
+
       function openScannerLive() {
+        if (vtHasNativeMlKit()) {
+          try {
+            window.VaultTapScanner.scan();
+            return;
+          } catch (_) {}
+        }
         sc.openedFromUpload = false;
         modal.classList.remove('hidden');
         if (window.vtScannerBridge) window.vtScannerBridge.refreshIcons();
