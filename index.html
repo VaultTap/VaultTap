@@ -568,19 +568,19 @@
     }
   </style>
 
-  <style id="vtRedesignV63">
+  <style id="vtRedesignV65">
     :root {
       --vt-spring: cubic-bezier(0.22, 1, 0.36, 1);
       --vt-bounce: cubic-bezier(0.34, 1.38, 0.64, 1);
     }
 
-    /* 60fps Fix #1: Kill background-attachment: fixed (Android scroll repaint killer) */
+    /* 60fps Fix #1: Remove background-attachment: fixed (forces CPU repaint on Android scroll) */
     html[data-theme="dark"] body {
       background-attachment: scroll !important;
       background-color: #070b12 !important;
     }
 
-    /* 60fps Fix #2: Remove real-time backdrop-filter blur from scrolling cards */
+    /* 60fps Fix #2: Remove per-card real-time backdrop-filter blur on scrolling cards */
     html[data-theme="dark"] .doc-card,
     html[data-theme="dark"] .vt-surface {
       backdrop-filter: none !important;
@@ -643,8 +643,8 @@
       border-radius: 16px !important;
     }
 
-    /* Ultra-clean Document Card with silky scroll-in animation */
-    .doc-card.vt-card-v63 {
+    /* Ultra-clean Document Card with silky 60fps GPU scroll reveal */
+    .doc-card.vt-card-v65 {
       border-radius: 22px !important;
       padding: 15px 16px !important;
       gap: 13px !important;
@@ -652,25 +652,29 @@
       opacity: 1;
       transform: translate3d(0, 0, 0) scale(1);
       transition:
-        transform 0.38s var(--vt-spring),
+        transform 0.40s var(--vt-spring),
         opacity 0.32s ease,
         border-color 0.18s ease,
         background-color 0.18s ease !important;
       will-change: transform, opacity;
     }
-    .doc-card.vt-card-v63.vt-below-fold {
-      opacity: 0.22;
-      transform: translate3d(0, 22px, 0) scale(0.955);
+    .doc-card.vt-card-v65.vt-off-bottom {
+      opacity: 0.18;
+      transform: translate3d(0, 28px, 0) scale(0.93);
     }
-    .doc-card.vt-card-v63:active {
+    .doc-card.vt-card-v65.vt-off-top {
+      opacity: 0.30;
+      transform: translate3d(0, -18px, 0) scale(0.95);
+    }
+    .doc-card.vt-card-v65:active {
       transform: scale(0.975) !important;
-      transition-duration: 0.11s !important;
+      transition-duration: 0.10s !important;
     }
-    html[data-theme="dark"] .doc-card.vt-card-v63:hover {
+    html[data-theme="dark"] .doc-card.vt-card-v65:hover {
       background: #121d33 !important;
       border-color: rgba(52, 211, 153, 0.32) !important;
     }
-    html[data-theme="light"] .doc-card.vt-card-v63 {
+    html[data-theme="light"] .doc-card.vt-card-v65 {
       background: #ffffff !important;
       border-color: rgba(15, 23, 42, 0.07) !important;
       box-shadow: 0 3px 12px -6px rgba(15, 23, 42, 0.08) !important;
@@ -694,11 +698,7 @@
       display: block;
     }
 
-    /* Sliding Liquid Glass dock pill */
-    #mobileTabPill, #desktopTabPill {
-      transition: transform 0.36s var(--vt-bounce) !important;
-      will-change: transform;
-    }
+    /* NOTE: NO !important on #mobileTabPill transition so touch-swipe tracks finger 1:1 with zero lag! */
     #mobileDock {
       border-radius: 24px !important;
       backdrop-filter: blur(12px) saturate(150%) !important;
@@ -707,14 +707,14 @@
 
     /* Spring Bottom Sheets & Animated File Viewer */
     .modal-panel {
-      animation: vtSheetSpringIn 0.34s var(--vt-spring) !important;
+      animation: vtSheetSpringIn 0.32s var(--vt-spring) !important;
     }
     @keyframes vtSheetSpringIn {
       from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.985); }
       to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
     #docViewerScreen:not(.hidden) {
-      animation: vtViewerOpen 0.30s var(--vt-spring) both;
+      animation: vtViewerOpen 0.28s var(--vt-spring) both;
     }
     @keyframes vtViewerOpen {
       from { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.97); }
@@ -726,13 +726,14 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .doc-card.vt-card-v63, .doc-card.vt-card-v63.vt-below-fold {
+      .doc-card.vt-card-v65,
+      .doc-card.vt-card-v65.vt-off-bottom,
+      .doc-card.vt-card-v65.vt-off-top {
         opacity: 1 !important;
         transform: none !important;
         transition: none !important;
       }
       .modal-panel, #docViewerScreen:not(.hidden) { animation: none !important; }
-      #mobileTabPill, #desktopTabPill { transition: none !important; }
     }
   </style>
 
@@ -3146,7 +3147,9 @@
           el.classList.toggle('hidden', activeLinks.length === 0);
         });
         const strip = document.getElementById('vaultHealthStrip');
-        if (strip) {
+        const stripSig = `${state.docs.length}:${activeLinks.length}:${attention.length}`;
+        if (strip && window.__vtLastStripSig !== stripSig) {
+          window.__vtLastStripSig = stripSig;
           strip.innerHTML = `
             <div class="vt-surface bg-white rounded-2xl border border-slate-200/80 px-3 py-2.5 flex items-center gap-2.5">
               <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/60 flex items-center justify-center shrink-0">
@@ -3366,7 +3369,7 @@
               ? `<div data-pdf-thumb="${doc.id}" class="w-full h-full flex items-center justify-center"><i data-lucide="file-text" class="w-5 h-5"></i></div>`
               : `<i data-lucide="${iconName}" class="w-5 h-5"></i>`);
           return `
-          <article class="doc-card vt-card-v63 bg-white border border-slate-200/85 flex items-center cursor-pointer" data-open-doc="${doc.id}">
+          <article class="doc-card vt-card-v65 bg-white border border-slate-200/85 flex items-center cursor-pointer" data-open-doc="${doc.id}">
             <div class="vt-thumb-badge" style="${badgeStyle}">${thumbHtml}</div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
@@ -8667,7 +8670,7 @@
   </script>
 
 
-  <script id="vtMotionV63">
+  <script id="vtMotionV65">
     (function () {
       const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -8682,7 +8685,7 @@
         }
       }, { passive: true });
 
-      // 2. 60fps IntersectionObserver Scroll Animation for Document List (zero layout thrashing, never stuck dim!)
+      // 2. Self-initializing Bidirectional IntersectionObserver for #docsGrid
       let docObserver = null;
       window.__vtObserveDocScroll = function () {
         if (reduced || !('IntersectionObserver' in window)) return;
@@ -8691,36 +8694,55 @@
         if (docObserver) docObserver.disconnect();
 
         const vh = window.innerHeight || 800;
-        const cards = grid.querySelectorAll('.doc-card.vt-card-v63');
+        const dockCut = vh - 88;
+        const headerCut = 64;
+        const cards = grid.querySelectorAll('.doc-card.vt-card-v65');
+        if (!cards.length) return;
+
         cards.forEach((card) => {
           const rect = card.getBoundingClientRect();
-          // Only cards genuinely below the viewport fold start tucked; visible cards stay 100% crisp
-          if (rect.top > vh - 20) {
-            card.classList.add('vt-below-fold');
-          } else {
-            card.classList.remove('vt-below-fold');
+          card.classList.remove('vt-off-bottom', 'vt-off-top');
+          if (rect.top >= dockCut) {
+            card.classList.add('vt-off-bottom');
+          } else if (rect.bottom <= headerCut) {
+            card.classList.add('vt-off-top');
           }
         });
 
         docObserver = new IntersectionObserver((entries) => {
+          const mid = (window.innerHeight || 800) * 0.5;
           entries.forEach((entry) => {
             const el = entry.target;
             if (entry.isIntersecting) {
-              el.classList.remove('vt-below-fold');
-            } else if (entry.boundingClientRect.top > (window.innerHeight || 800) - 24) {
-              // Only re-arm when card exits off the BOTTOM edge so scrolling down replays smoothly
-              el.classList.add('vt-below-fold');
+              el.classList.remove('vt-off-bottom', 'vt-off-top');
             } else {
-              // Never dim cards above or inside the viewport
-              el.classList.remove('vt-below-fold');
+              if (entry.boundingClientRect.top >= mid) {
+                el.classList.add('vt-off-bottom');
+                el.classList.remove('vt-off-top');
+              } else {
+                el.classList.add('vt-off-top');
+                el.classList.remove('vt-off-bottom');
+              }
             }
           });
-        }, { threshold: 0.05, rootMargin: '0px 0px -12px 0px' });
+        }, { threshold: 0.06, rootMargin: '-64px 0px -88px 0px' });
 
         cards.forEach((c) => docObserver.observe(c));
       };
 
-      // 3. Smooth drag-down on File Viewer header bar to dismiss
+      // CRITICAL FIX: Always attach immediately for already-rendered cards AND whenever #docsGrid mutates!
+      const docsGridEl = document.getElementById('docsGrid');
+      if (docsGridEl) {
+        new MutationObserver(() => window.__vtObserveDocScroll()).observe(docsGridEl, { childList: true });
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => window.__vtObserveDocScroll());
+      } else {
+        window.__vtObserveDocScroll();
+      }
+      window.addEventListener('resize', () => window.__vtObserveDocScroll(), { passive: true });
+
+      // 3. Drag-down on File Viewer header bar to dismiss
       const viewer = document.getElementById('docViewerScreen');
       const viewerHeader = viewer ? viewer.firstElementChild : null;
       if (viewer && viewerHeader) {
@@ -8754,7 +8776,7 @@
         viewerHeader.addEventListener('pointercancel', endViewerDrag);
       }
 
-      // 4. Smooth drag-down on modal .sheet-handle to dismiss bottom sheet
+      // 4. Drag-down on modal .sheet-handle to dismiss bottom sheet
       document.querySelectorAll('.modal-panel').forEach((panel) => {
         const handle = panel.querySelector('.sheet-handle');
         if (!handle) return;
