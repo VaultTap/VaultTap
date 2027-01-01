@@ -455,6 +455,14 @@ jobs:
           import re
           p = Path("app/build.gradle")
           g = p.read_text(encoding="utf-8")
+          # 1. Add signingConfig inside buildTypes.release BEFORE adding signingConfigs block
+          g = re.sub(
+              r"(release\s*\{)",
+              r"\1\n            signingConfig signingConfigs.release",
+              g,
+              count=1
+          )
+          # 2. Now add signingConfigs block right above buildTypes
           signing = """    signingConfigs {
                   release {
                       storeFile file("vaulttap-release.jks")
@@ -464,14 +472,8 @@ jobs:
                   }
               }
           """
-          if "signingConfigs" not in g:
+          if "signingConfigs {" not in g:
               g = g.replace("buildTypes {", signing + "\n    buildTypes {", 1)
-          g = re.sub(
-              r"(release\s*\{)",
-              r"\1\n            signingConfig signingConfigs.release",
-              g,
-              count=1
-          )
           p.write_text(g, encoding="utf-8")
           EOF
           chmod +x gradlew
@@ -481,6 +483,7 @@ jobs:
             -PVT_KEY_PASS="$KEY_PASS"
           cp app/build/outputs/apk/release/app-release.apk ../VaultTap.apk
           rm -f app/vaulttap-release.jks
+
 
 
       - name: Upload VaultTap APK Artifact
