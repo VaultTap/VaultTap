@@ -568,28 +568,40 @@
     }
   </style>
 
-  <style id="vtRedesignV61">
+  <style id="vtRedesignV62">
     :root {
       --vt-spring: cubic-bezier(0.22, 1, 0.36, 1);
       --vt-bounce: cubic-bezier(0.34, 1.38, 0.64, 1);
     }
 
-    /* Calm, airy header with scroll-reactive frosted elevation */
+    /* CRITICAL 60FPS FIX #1: Kill background-attachment: fixed (causes full-page CPU repaint on Android scroll) */
+    html[data-theme="dark"] body {
+      background-attachment: scroll !important;
+      background-color: #070b12 !important;
+    }
+
+    /* CRITICAL 60FPS FIX #2: Remove expensive backdrop-filter blur from scrolling cards */
+    html[data-theme="dark"] .doc-card,
+    html[data-theme="dark"] .vt-surface {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      background: #0d1526 !important;
+      border-color: rgba(255, 255, 255, 0.075) !important;
+    }
+
+    /* Keep lightweight frosted glass ONLY on sticky header & fixed dock */
     header.sticky {
-      transition: background-color 0.28s ease, border-color 0.28s ease, box-shadow 0.28s ease;
+      transition: background-color 0.22s ease, border-color 0.22s ease;
     }
     html[data-theme="dark"] header.sticky {
-      background: rgba(7, 11, 18, 0.56) !important;
-      border-bottom-color: transparent !important;
+      background: rgba(7, 11, 18, 0.88) !important;
+      backdrop-filter: blur(10px) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      border-bottom-color: rgba(255, 255, 255, 0.06) !important;
     }
     html[data-theme="dark"] header.sticky.vt-header-scrolled {
-      background: rgba(9, 14, 24, 0.86) !important;
-      border-bottom-color: rgba(255, 255, 255, 0.08) !important;
-      box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.65);
-    }
-    html[data-theme="light"] header.sticky.vt-header-scrolled {
-      background: rgba(255, 255, 255, 0.90) !important;
-      box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.14);
+      background: rgba(7, 11, 18, 0.96) !important;
+      border-bottom-color: rgba(255, 255, 255, 0.10) !important;
     }
 
     /* De-cluster Vault Health Strip into a sleek 1-line inline pill row */
@@ -627,32 +639,31 @@
       font-size: 11px !important;
     }
 
-    /* Compact Expiry Alert Banner */
     #expiryAlertBanner {
       padding: 10px 14px !important;
       border-radius: 16px !important;
     }
 
-    /* Ultra-clean v61 Document Card */
-    .doc-card.vt-card-v61 {
+    /* Ultra-clean, GPU-light Document Card */
+    .doc-card.vt-card-v62 {
       border-radius: 22px !important;
       padding: 15px 16px !important;
       gap: 13px !important;
-      transition: transform 0.24s var(--vt-spring), opacity 0.24s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.24s ease !important;
-      will-change: transform, opacity;
+      contain: layout style;
+      transition: transform 0.14s var(--vt-spring), border-color 0.18s ease, background-color 0.18s ease !important;
     }
-    html[data-theme="dark"] .doc-card.vt-card-v61 {
-      background: rgba(15, 23, 42, 0.56) !important;
-      border-color: rgba(255, 255, 255, 0.075) !important;
+    .doc-card.vt-card-v62:active {
+      transform: scale(0.98) !important;
     }
-    html[data-theme="dark"] .doc-card.vt-card-v61:hover {
-      background: rgba(21, 31, 52, 0.78) !important;
-      border-color: rgba(52, 211, 153, 0.34) !important;
+    html[data-theme="dark"] .doc-card.vt-card-v62:hover {
+      background: #121d33 !important;
+      border-color: rgba(52, 211, 153, 0.32) !important;
+      transform: none !important;
     }
-    html[data-theme="light"] .doc-card.vt-card-v61 {
-      background: rgba(255, 255, 255, 0.96) !important;
+    html[data-theme="light"] .doc-card.vt-card-v62 {
+      background: #ffffff !important;
       border-color: rgba(15, 23, 42, 0.07) !important;
-      box-shadow: 0 4px 16px -8px rgba(15, 23, 42, 0.08) !important;
+      box-shadow: 0 3px 12px -6px rgba(15, 23, 42, 0.08) !important;
     }
     .vt-thumb-badge {
       width: 48px;
@@ -673,63 +684,56 @@
       display: block;
     }
 
-    /* Staggered card entrance */
-    .vt-stagger {
-      animation: vtCardSlideIn 0.44s var(--vt-spring) both;
-      animation-delay: calc(var(--vt-i, 0) * 36ms);
+    /* Snappy, non-blocking card reveal (never gets stuck faded!) */
+    .vt-reveal {
+      animation: vtSnappyIn 0.32s var(--vt-spring) both;
+      animation-delay: calc(var(--vt-i, 0) * 28ms);
     }
-    @keyframes vtCardSlideIn {
+    @keyframes vtSnappyIn {
       from {
         opacity: 0;
-        transform: translate3d(0, 16px, 0) scale(0.975);
+        transform: translate3d(0, 10px, 0);
       }
       to {
         opacity: 1;
-        transform: translate3d(0, 0, 0) scale(1);
+        transform: translate3d(0, 0, 0);
       }
     }
 
-    /* Spring overshoot on Liquid Glass dock pill & smooth float while scrolling */
+    /* Liquid Glass dock pill — pure GPU transform, zero scroll-jitter */
     #mobileTabPill, #desktopTabPill {
-      transition: transform 0.44s var(--vt-bounce) !important;
+      transition: transform 0.36s var(--vt-bounce) !important;
       will-change: transform;
     }
     #mobileDock {
       border-radius: 24px !important;
-      transition: transform 0.32s var(--vt-spring), opacity 0.24s ease !important;
-    }
-    #mobileDock.vt-dock-scrolling {
-      transform: translate3d(0, 6px, 0) scale(0.975);
-      opacity: 0.90;
+      backdrop-filter: blur(12px) saturate(150%) !important;
+      -webkit-backdrop-filter: blur(12px) saturate(150%) !important;
     }
 
     /* Spring Bottom Sheets & Animated File Viewer */
     .modal-panel {
-      animation: vtSheetSpringIn 0.42s var(--vt-spring) !important;
-      will-change: transform;
+      animation: vtSheetSpringIn 0.34s var(--vt-spring) !important;
     }
     @keyframes vtSheetSpringIn {
-      from { opacity: 0; transform: translate3d(0, 28px, 0) scale(0.98); }
+      from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.985); }
       to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
     #docViewerScreen:not(.hidden) {
-      animation: vtViewerOpen 0.38s var(--vt-spring) both;
-      will-change: transform, opacity;
+      animation: vtViewerOpen 0.30s var(--vt-spring) both;
     }
     @keyframes vtViewerOpen {
-      from { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.96); }
+      from { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.97); }
       to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
 
-    /* Category pills calmer spacing */
     #categoryFilters .cat-pill {
       border-radius: 999px !important;
-      transition: transform 0.14s var(--vt-spring), background-color 0.2s ease, color 0.2s ease !important;
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .vt-stagger, .modal-panel, #docViewerScreen:not(.hidden) { animation: none !important; }
-      #mobileTabPill, #desktopTabPill, #mobileDock { transition: none !important; }
+      .vt-reveal, .modal-panel, #docViewerScreen:not(.hidden) { animation: none !important; }
+      #mobileTabPill, #desktopTabPill { transition: none !important; }
     }
   </style>
 
@@ -3348,12 +3352,13 @@
           const dLeft = doc.expiry ? daysUntil(doc.expiry) : null;
           const expDot = (dLeft !== null && dLeft <= 30) ? `<span class="inline-block w-2 h-2 rounded-full ${dLeft < 0 ? 'bg-rose-500' : 'bg-amber-400'} shrink-0" title="${dLeft < 0 ? 'Expired' : dLeft + 'd left'}"></span>` : '';
           const thumbHtml = (isImg && thumbUrl)
-            ? `<img src="${thumbUrl}" alt="" loading="lazy" />`
+            ? `<img src="${thumbUrl}" alt="" loading="lazy" decoding="async" />`
             : (isPdf
               ? `<div data-pdf-thumb="${doc.id}" class="w-full h-full flex items-center justify-center"><i data-lucide="file-text" class="w-5 h-5"></i></div>`
               : `<i data-lucide="${iconName}" class="w-5 h-5"></i>`);
+          const staggerIdx = Math.min(idx, 5);
           return `
-          <article class="doc-card vt-card-v61 vt-scroll-card vt-stagger bg-white border border-slate-200/85 flex items-center cursor-pointer" style="--vt-i:${idx};" data-open-doc="${doc.id}">
+          <article class="doc-card vt-card-v62 vt-reveal bg-white border border-slate-200/85 flex items-center cursor-pointer" style="--vt-i:${staggerIdx};" data-open-doc="${doc.id}">
             <div class="vt-thumb-badge" style="${badgeStyle}">${thumbHtml}</div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
@@ -8653,77 +8658,20 @@
   </script>
 
 
-  <script id="vtMotionV61">
+  <script id="vtMotionV62">
     (function () {
-      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let scrollRaf = null;
-      let dockTimer = null;
-
-      function applyScrollPhysics() {
-        const sy = window.scrollY || document.documentElement.scrollTop || 0;
-        const header = document.querySelector('header.sticky');
-        if (header) header.classList.toggle('vt-header-scrolled', sy > 12);
-
-        if (reduced) return;
-        const vh = window.innerHeight || 800;
-        const cards = document.querySelectorAll('.vt-scroll-card');
-        cards.forEach((card) => {
-          if (card.classList.contains('vt-stagger')) return;
-          const r = card.getBoundingClientRect();
-          let scale = 1;
-          let opacity = 1;
-          let ty = 0;
-
-          const bottomSpace = vh - r.bottom;
-          if (bottomSpace < 30) {
-            const f = Math.max(0, Math.min(1, (bottomSpace + 85) / 115));
-            scale = 0.94 + 0.06 * f;
-            opacity = 0.42 + 0.58 * f;
-            ty = (1 - f) * 12;
-          }
-          if (r.top < 68) {
-            const f = Math.max(0, Math.min(1, (r.top + 36) / 104));
-            scale = Math.min(scale, 0.95 + 0.05 * f);
-            opacity = Math.min(opacity, 0.42 + 0.58 * f);
-          }
-          card.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
-          card.style.opacity = opacity.toFixed(3);
-        });
-      }
-
+      // Lightweight header scroll state only (1 boolean toggle, zero layout thrashing)
+      let headerScrolled = false;
       window.addEventListener('scroll', () => {
-        const dock = document.getElementById('mobileDock');
-        if (dock && !reduced) {
-          dock.classList.add('vt-dock-scrolling');
-          clearTimeout(dockTimer);
-          dockTimer = setTimeout(() => dock.classList.remove('vt-dock-scrolling'), 190);
+        const next = (window.scrollY || 0) > 12;
+        if (next !== headerScrolled) {
+          headerScrolled = next;
+          const h = document.querySelector('header.sticky');
+          if (h) h.classList.toggle('vt-header-scrolled', next);
         }
-        if (scrollRaf) cancelAnimationFrame(scrollRaf);
-        scrollRaf = requestAnimationFrame(applyScrollPhysics);
       }, { passive: true });
 
-      // Clear entrance stagger class after settle so scroll physics smoothly takes over
-      const gridIds = ['docsGrid', 'packsGrid', 'expiryList', 'linksList'];
-      gridIds.forEach((id) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        const obs = new MutationObserver(() => {
-          Array.from(el.children).forEach((child, i) => {
-            child.style.setProperty('--vt-i', String(i));
-            child.classList.add('vt-scroll-card');
-            if (!child.classList.contains('vt-stagger') && !reduced) {
-              child.classList.add('vt-stagger');
-            }
-          });
-          setTimeout(() => {
-            el.querySelectorAll('.vt-stagger').forEach((c) => c.classList.remove('vt-stagger'));
-            applyScrollPhysics();
-          }, 560);
-        });
-        obs.observe(el, { childList: true });
-      });
-
-      // Drag down on File Viewer top header bar to dismiss smoothly
+      // Smooth drag-down on File Viewer header bar to dismiss
       const viewer = document.getElementById('docViewerScreen');
       const viewerHeader = viewer ? viewer.firstElementChild : null;
       if (viewer && viewerHeader) {
@@ -8737,27 +8685,27 @@
         viewerHeader.addEventListener('pointermove', (e) => {
           if (!active) return;
           dy = Math.max(0, e.clientY - startY);
-          const sc = Math.max(0.92, 1 - dy / 1400);
+          const sc = Math.max(0.93, 1 - dy / 1600);
           viewer.style.transform = `translate3d(0, ${dy}px, 0) scale(${sc})`;
         });
         const endViewerDrag = () => {
           if (!active) return;
           active = false;
-          viewer.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-          if (dy > 90) {
+          viewer.style.transition = 'transform 0.30s cubic-bezier(0.22, 1, 0.36, 1)';
+          if (dy > 85) {
             viewer.style.transform = '';
             const closeBtn = document.getElementById('dvCloseBtn');
             if (closeBtn) closeBtn.click();
           } else {
             viewer.style.transform = '';
           }
-          setTimeout(() => { viewer.style.transition = ''; }, 360);
+          setTimeout(() => { viewer.style.transition = ''; }, 320);
         };
         viewerHeader.addEventListener('pointerup', endViewerDrag);
         viewerHeader.addEventListener('pointercancel', endViewerDrag);
       }
 
-      // Drag down on any modal .sheet-handle to dismiss bottom sheet
+      // Smooth drag-down on modal .sheet-handle to dismiss bottom sheet
       document.querySelectorAll('.modal-panel').forEach((panel) => {
         const handle = panel.querySelector('.sheet-handle');
         if (!handle) return;
@@ -8775,8 +8723,8 @@
         const endSheetDrag = () => {
           if (!dragging) return;
           dragging = false;
-          panel.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
-          if (dy > 85) {
+          panel.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+          if (dy > 80) {
             panel.style.transform = '';
             const modalRoot = panel.parentElement;
             const backdrop = modalRoot ? modalRoot.querySelector('[data-close]') : null;
@@ -8784,7 +8732,7 @@
           } else {
             panel.style.transform = '';
           }
-          setTimeout(() => { panel.style.transition = ''; }, 340);
+          setTimeout(() => { panel.style.transition = ''; }, 300);
         };
         handle.addEventListener('pointerup', endSheetDrag);
         handle.addEventListener('pointercancel', endSheetDrag);
